@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { RouterView } from 'vue-router'
 import AppHeader from '@/components/AppHeader.vue'
+import IconTooltip from '@/components/IconTooltip.vue'
 import LeftSidebar from '@/components/LeftSidebar.vue'
 import { useOverlayScrollbar } from '@/composables/useOverlayScrollbar'
 
@@ -38,6 +39,8 @@ const {
         @pointerdown="startDrag"
       />
     </div>
+
+    <IconTooltip />
   </div>
 </template>
 
@@ -61,7 +64,7 @@ const {
 /* The page scrolls; the sidebar keeps its own fixed height. */
 .library-main {
   min-width: 0;
-  padding: 0 0 56px;
+  padding: 0 0 24px;
 }
 
 /* Overlay scrollbar: floats above the page, never takes layout width. */

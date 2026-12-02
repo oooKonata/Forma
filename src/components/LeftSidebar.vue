@@ -54,8 +54,18 @@ const selectedCategoryLabel = computed(() => {
   return ICON_CATEGORIES.find((item) => item.id === id)?.label ?? ''
 })
 
+// Two flags on purpose: `nameCopied` drives the icon, `nameCopyPinned` keeps the
+// button visible. The icon only flips back after the fade-out has finished, so
+// the check mark never flashes back into a copy icon while still on screen.
 const nameCopied = ref(false)
-let nameTimer: number | undefined
+const nameCopyPinned = ref(false)
+let nameCopyFadeTimer: number | undefined
+let nameCopyIconTimer: number | undefined
+
+const clearNameTimers = () => {
+  window.clearTimeout(nameCopyFadeTimer)
+  window.clearTimeout(nameCopyIconTimer)
+}
 
 const copyName = async () => {
   const name = selectedIcon.value?.name
@@ -63,23 +73,32 @@ const copyName = async () => {
 
   try {
     await writeClipboard(name)
+    clearNameTimers()
     nameCopied.value = true
-    window.clearTimeout(nameTimer)
-    nameTimer = window.setTimeout(() => {
-      nameCopied.value = false
+    nameCopyPinned.value = true
+
+    nameCopyFadeTimer = window.setTimeout(() => {
+      nameCopyPinned.value = false
+      // 140ms opacity transition finishes before the icon changes back.
+      nameCopyIconTimer = window.setTimeout(() => {
+        nameCopied.value = false
+      }, 200)
     }, 1400)
   } catch {
+    clearNameTimers()
     nameCopied.value = false
+    nameCopyPinned.value = false
   }
 }
 
 watch(selectedIcon, () => {
-  window.clearTimeout(nameTimer)
+  clearNameTimers()
   nameCopied.value = false
+  nameCopyPinned.value = false
 })
 
 onBeforeUnmount(() => {
-  window.clearTimeout(nameTimer)
+  clearNameTimers()
 })
 
 const sizeStyle = computed<Record<string, string>>(() => ({
@@ -340,14 +359,12 @@ const setStrokeFromRange = (event: Event) => {
 
       <div class="preview-meta">
         <div class="preview-name-row">
-          <div class="preview-name-box">
-            <span class="preview-name">{{ selectedIcon?.name ?? '—' }}</span>
-          </div>
+          <span class="preview-name">{{ selectedIcon?.name ?? '—' }}</span>
           <button
             v-if="selectedIcon"
             type="button"
             class="name-copy"
-            :class="{ 'is-copied': nameCopied }"
+            :class="{ 'is-copied': nameCopyPinned }"
             :aria-label="nameCopied ? 'Name copied' : 'Copy icon name'"
             :title="nameCopied ? 'Copied' : 'Copy name'"
             @click="copyName"
@@ -431,6 +448,8 @@ const setStrokeFromRange = (event: Event) => {
   justify-content: space-between;
   height: 20px;
   gap: 12px;
+  /* Line box fills the 20px slot so both sizes sit on the same optical center. */
+  line-height: 20px;
 }
 
 .control-label {
@@ -651,6 +670,8 @@ const setStrokeFromRange = (event: Event) => {
   color: var(--muted);
   cursor: pointer;
   text-align: left;
+  /* 32px slot: label and count share one centred line box. */
+  line-height: 32px;
   transition:
     background-color 150ms ease,
     color 150ms ease,
@@ -676,9 +697,11 @@ const setStrokeFromRange = (event: Event) => {
 
 .anchor-count {
   color: inherit;
-  font-family: var(--font-mono);
-  font-size: var(--text-small);
-  letter-spacing: -0.02em;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 450;
+  letter-spacing: 0.005em;
+  font-variant-numeric: tabular-nums;
 }
 
 .preview {
@@ -696,26 +719,19 @@ const setStrokeFromRange = (event: Event) => {
   display: flex;
   align-items: center;
   min-width: 0;
-  gap: 4px;
-}
-
-/* 24px slot keeps the name row and the copy button on the same rhythm. */
-.preview-name-box {
-  display: flex;
-  flex: 0 1 auto;
-  align-items: center;
-  min-width: 0;
   height: 24px;
+  gap: 4px;
+  line-height: 24px;
 }
 
 .preview-name {
   overflow: hidden;
+  min-width: 0;
   color: var(--ink);
   font-family: var(--font-ui);
   font-size: var(--text-heading);
   font-weight: 500;
   letter-spacing: 0;
-  line-height: 1.2;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -756,7 +772,8 @@ const setStrokeFromRange = (event: Event) => {
   font-family: var(--font-ui);
   font-size: var(--text-small);
   letter-spacing: 0;
-  line-height: 1.2;
+  /* 16px slot for 12px text. */
+  line-height: 16px;
 }
 
 .preview-grid {
@@ -816,6 +833,8 @@ const setStrokeFromRange = (event: Event) => {
   font-size: var(--text-body);
   font-weight: 500;
   letter-spacing: 0.01em;
+  /* 36px slot so the 14px label sits dead centre inside the pill. */
+  line-height: 36px;
   transition:
     background-color 150ms ease,
     border-color 150ms ease,

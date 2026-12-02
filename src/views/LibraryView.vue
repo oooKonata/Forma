@@ -122,9 +122,7 @@ onBeforeUnmount(() => {
         :aria-label="section.label"
       >
         <header class="section-head">
-          <div class="section-title">
-            <span class="section-label">{{ section.label }}</span>
-          </div>
+          <span class="section-label">{{ section.label }}</span>
         </header>
 
         <ul class="icon-grid" :style="gridStyle">
@@ -188,13 +186,9 @@ onBeforeUnmount(() => {
 }
 
 .section-head {
-  padding: 24px 0 16px 8px;
-}
-
-.section-title {
   display: flex;
   align-items: center;
-  height: 20px;
+  padding: 24px 0 16px 8px;
 }
 
 .section-label {
@@ -203,7 +197,8 @@ onBeforeUnmount(() => {
   font-size: var(--text-title);
   font-weight: 500;
   letter-spacing: 0;
-  line-height: 1;
+  /* 20px slot carries the 16px title, so no extra wrapper is needed. */
+  line-height: 20px;
 }
 
 .icon-grid {

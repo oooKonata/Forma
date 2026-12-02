@@ -129,13 +129,15 @@ onBeforeUnmount(() =>
 }
 
 .topbar-inner {
+  --bar-height: 64px;
+
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: 16px;
   width: 100%;
   max-width: var(--workspace-max);
-  height: 64px;
+  height: var(--bar-height);
   margin: 0 auto;
   padding: 0 var(--workspace-padding);
 }
@@ -158,6 +160,8 @@ onBeforeUnmount(() =>
   font-size: var(--text-body);
   font-weight: 500;
   letter-spacing: 0;
+  /* The bar itself is the slot: one 64px line box, centred. */
+  line-height: var(--bar-height);
   cursor: pointer;
   transition: color 150ms ease;
 }
@@ -250,6 +254,7 @@ onBeforeUnmount(() =>
   font-family: var(--font-ui);
   font-size: var(--text-body);
   letter-spacing: 0.005em;
+  line-height: 20px;
 }
 
 .search input::-webkit-search-cancel-button,

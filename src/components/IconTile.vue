@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { storeToRefs } from 'pinia'
 import IconGlyph from '@/components/IconGlyph.vue'
+import { hideIconTooltip, showIconTooltip } from '@/composables/iconTooltip'
 import { useLibraryStore } from '@/stores/library'
 import { useSettingsStore } from '@/stores/settings'
 import type { LibraryIcon } from '@/types/icon'
@@ -25,7 +26,18 @@ const animationDelay = computed(
 )
 
 const select = () => {
+  hideIconTooltip()
   library.selectIcon(props.icon.name)
+}
+
+const onPointerEnter = (event: PointerEvent) => {
+  if (event.pointerType && event.pointerType !== 'mouse') return
+
+  showIconTooltip(props.icon.name, event.currentTarget as Element)
+}
+
+const onFocus = (event: FocusEvent) => {
+  showIconTooltip(props.icon.name, event.currentTarget as Element)
 }
 </script>
 
@@ -41,6 +53,10 @@ const select = () => {
       :aria-label="`Select ${icon.name}`"
       :aria-pressed="isSelected"
       @click="select"
+      @pointerenter="onPointerEnter"
+      @pointerleave="hideIconTooltip"
+      @focus="onFocus"
+      @blur="hideIconTooltip"
     >
       <IconGlyph
         :nodes="icon.nodes"
@@ -48,10 +64,6 @@ const select = () => {
         :color="color"
         :stroke-width="strokeWidth"
       />
-
-      <span class="tile-tooltip" aria-hidden="true">
-        {{ icon.name }}
-      </span>
     </button>
   </li>
 </template>
@@ -86,7 +98,7 @@ const select = () => {
 }
 
 .tile:hover {
-  border-color: var(--paper-raised);
+  border-color: var(--line-strong);
   background: var(--paper-raised);
 }
 
@@ -102,50 +114,6 @@ const select = () => {
 .tile :deep(svg) {
   display: block;
   overflow: visible;
-  transition: transform 170ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-.tile:hover :deep(svg) {
-  transform: scale(1.045);
-}
-
-.tile-tooltip {
-  position: absolute;
-  top: calc(100% + 8px);
-  left: 50%;
-  z-index: 10;
-  padding: 4px 8px;
-  border-radius: 6px;
-  background: var(--ink);
-  color: var(--cream);
-  font-family: var(--font-mono);
-  font-size: var(--text-caption);
-  letter-spacing: -0.01em;
-  line-height: 1.2;
-  opacity: 0;
-  pointer-events: none;
-  transform: translate(-50%, -2px);
-  transition:
-    opacity 140ms ease,
-    transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
-  white-space: nowrap;
-}
-
-.tile-tooltip::before {
-  position: absolute;
-  top: 0;
-  left: 50%;
-  width: 6px;
-  height: 6px;
-  background: var(--ink);
-  content: '';
-  transform: translate(-50%, -50%) rotate(45deg);
-}
-
-.tile:hover .tile-tooltip,
-.tile:focus-visible .tile-tooltip {
-  opacity: 1;
-  transform: translate(-50%, 0);
 }
 
 @keyframes tile-in {
@@ -159,24 +127,9 @@ const select = () => {
   }
 }
 
-@media (hover: none), (pointer: coarse) {
-  .tile-tooltip {
-    display: none;
-  }
-
-  .tile:hover :deep(svg) {
-    transform: none;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .tile-wrap {
     animation: none;
-  }
-
-  .tile :deep(svg),
-  .tile-tooltip {
-    transform: none !important;
   }
 }
 </style>

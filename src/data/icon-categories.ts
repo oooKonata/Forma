@@ -1,16 +1,57 @@
+import { ICON_CATEGORY_MAP } from './icon-category-map'
+
+/**
+ * Lucide's own catalogue categories (lucide.dev/icons/categories), in the same
+ * order the site lists them. An icon can belong to several categories: the
+ * grid shows it in each one, exactly like lucide.dev does.
+ */
 export type CategoryId =
   | 'all'
-  | 'interface'
+  | 'accessibility'
+  | 'account'
+  | 'ai'
+  | 'animals'
   | 'arrows'
+  | 'buildings'
+  | 'charts'
   | 'communication'
-  | 'media'
-  | 'files'
+  | 'connectivity'
+  | 'cursors'
+  | 'design'
+  | 'development'
   | 'devices'
-  | 'people'
+  | 'education'
+  | 'emoji'
+  | 'files'
+  | 'finance'
+  | 'food-beverage'
+  | 'gaming'
+  | 'home'
+  | 'layout'
+  | 'letters-digits'
+  | 'logistics'
+  | 'mail'
+  | 'math'
+  | 'medical'
+  | 'multimedia'
   | 'nature'
-  | 'objects'
-  | 'transport'
-  | 'symbols'
+  | 'navigation'
+  | 'notifications'
+  | 'people'
+  | 'photography'
+  | 'science'
+  | 'security'
+  | 'shapes'
+  | 'shopping'
+  | 'social'
+  | 'sports'
+  | 'sustainability'
+  | 'text'
+  | 'time'
+  | 'tools'
+  | 'transportation'
+  | 'travel'
+  | 'weather'
 
 export type IconCategory = {
   id: CategoryId
@@ -19,562 +60,99 @@ export type IconCategory = {
 
 export const ICON_CATEGORIES: readonly IconCategory[] = [
   { id: 'all', label: 'All' },
-  { id: 'interface', label: 'Interface' },
+  { id: 'accessibility', label: 'Accessibility' },
+  { id: 'account', label: 'Accounts & access' },
+  { id: 'ai', label: 'AI' },
+  { id: 'animals', label: 'Animals' },
   { id: 'arrows', label: 'Arrows' },
+  { id: 'buildings', label: 'Buildings' },
+  { id: 'charts', label: 'Charts' },
   { id: 'communication', label: 'Communication' },
-  { id: 'media', label: 'Media' },
-  { id: 'files', label: 'Files' },
+  { id: 'connectivity', label: 'Connectivity' },
+  { id: 'cursors', label: 'Cursors' },
+  { id: 'design', label: 'Design' },
+  { id: 'development', label: 'Coding & development' },
   { id: 'devices', label: 'Devices' },
-  { id: 'people', label: 'People' },
+  { id: 'education', label: 'Education' },
+  { id: 'emoji', label: 'Emoji' },
+  { id: 'files', label: 'File icons' },
+  { id: 'finance', label: 'Finance' },
+  { id: 'food-beverage', label: 'Food & beverage' },
+  { id: 'gaming', label: 'Gaming' },
+  { id: 'home', label: 'Home' },
+  { id: 'layout', label: 'Layout' },
+  { id: 'letters-digits', label: 'Letters & digits' },
+  { id: 'logistics', label: 'Logistics' },
+  { id: 'mail', label: 'Mail' },
+  { id: 'math', label: 'Mathematics' },
+  { id: 'medical', label: 'Medical' },
+  { id: 'multimedia', label: 'Multimedia' },
   { id: 'nature', label: 'Nature' },
-  { id: 'objects', label: 'Objects' },
-  { id: 'transport', label: 'Transport' },
-  { id: 'symbols', label: 'Symbols' },
+  { id: 'navigation', label: 'Navigation & places' },
+  { id: 'notifications', label: 'Notifications' },
+  { id: 'people', label: 'People' },
+  { id: 'photography', label: 'Photography' },
+  { id: 'science', label: 'Science' },
+  { id: 'security', label: 'Security' },
+  { id: 'shapes', label: 'Shapes' },
+  { id: 'shopping', label: 'Shopping' },
+  { id: 'social', label: 'Social' },
+  { id: 'sports', label: 'Sports' },
+  { id: 'sustainability', label: 'Sustainability' },
+  { id: 'text', label: 'Text formatting' },
+  { id: 'time', label: 'Time & calendar' },
+  { id: 'tools', label: 'Tools' },
+  { id: 'transportation', label: 'Transportation' },
+  { id: 'travel', label: 'Travel' },
+  { id: 'weather', label: 'Weather' },
 ]
 
-const MATCH_GROUPS: ReadonlyArray<{
-  id: Exclude<CategoryId, 'all' | 'symbols'>
-  terms: readonly string[]
-}> = [
-  {
-    id: 'arrows',
-    terms: [
-      'arrow',
-      'chevron',
-      'corner',
-      'move',
-      'redo',
-      'undo',
-      'refresh',
-      'rotate',
-      'navigation',
-      'route',
-      'signpost',
-      'compass',
-      'locate',
-      'milestone',
-      'iteration',
-      'repeat',
-      'shuffle',
-      'split',
-      'merge',
-      'expand',
-      'shrink',
-      'fold',
-      'unfold',
-      'flip',
-      'axis',
-      'waypoints',
-      'reroute',
-      'forward',
-      'rewind',
-      'skip',
-      'step',
-    ],
-  },
-  {
-    id: 'files',
-    terms: [
-      'file',
-      'files',
-      'folder',
-      'folders',
-      'archive',
-      'clipboard',
-      'database',
-      'save',
-      'download',
-      'upload',
-      'import',
-      'sheet',
-      'table',
-      'book',
-      'books',
-      'notebook',
-      'receipt',
-      'scroll',
-      'package',
-      'code',
-      'terminal',
-      'braces',
-      'binary',
-      'git',
-      'library',
-      'bookmark',
-      'file-json',
-      'file-code',
-      'file-text',
-      'file-pen',
-      'hard-drive',
-      'binary',
-      'qr-code',
-      'barcode',
-      'scan-barcode',
-      'file-spreadsheet',
-    ],
-  },
-  {
-    id: 'media',
-    terms: [
-      'play',
-      'pause',
-      'stop',
-      'skip',
-      'rewind',
-      'forward',
-      'music',
-      'audio',
-      'video',
-      'camera',
-      'image',
-      'images',
-      'film',
-      'tv',
-      'radio',
-      'mic',
-      'headphone',
-      'headphones',
-      'volume',
-      'speaker',
-      'disc',
-      'gallery',
-      'projector',
-      'cast',
-      'screen',
-      'captions',
-      'subtitles',
-      'audio-lines',
-      'audio-waveform',
-      'podcast',
-      'clapperboard',
-      'guitar',
-      'piano',
-      'drum',
-      'metronome',
-      'album',
-      'aperture',
-      'webcam',
-      'videotape',
-      'turntable',
-      'picture',
-    ],
-  },
-  {
-    id: 'devices',
-    terms: [
-      'monitor',
-      'laptop',
-      'smartphone',
-      'tablet',
-      'keyboard',
-      'mouse',
-      'printer',
-      'cpu',
-      'server',
-      'router',
-      'ethernet',
-      'usb',
-      'bluetooth',
-      'wifi',
-      'battery',
-      'watch',
-      'gamepad',
-      'remote',
-      'pc',
-      'hard-drive',
-      'memory',
-      'memory-stick',
-      'joystick',
-      'power',
-      'plug',
-      'cable',
-      'nfc',
-      'phone',
-      'phone-call',
-      'phone-off',
-      'headset',
-      'hdmi',
-      'projector',
-      'webcam',
-      'modem',
-      'microchip',
-      'circuit',
-      'scan',
-      'touchpad',
-      'tv',
-      'satellite',
-      'antenna',
-    ],
-  },
-  {
-    id: 'communication',
-    terms: [
-      'mail',
-      'mailbox',
-      'message',
-      'messages',
-      'phone',
-      'send',
-      'share',
-      'at-sign',
-      'contact',
-      'inbox',
-      'voicemail',
-      'megaphone',
-      'rss',
-      'speech',
-      'headset',
-      'reply',
-      'chat',
-      'messages-square',
-      'message-square',
-      'message-circle',
-    ],
-  },
-  {
-    id: 'people',
-    terms: [
-      'user',
-      'users',
-      'person',
-      'persons',
-      'baby',
-      'accessibility',
-      'hand',
-      'hands',
-      'footprints',
-      'contact',
-      'id-card',
-      'fingerprint',
-      'face',
-      'smile',
-      'angry',
-      'meh',
-      'frown',
-      'laugh',
-      'scan-face',
-      'user-round',
-      'user-check',
-      'user-cog',
-      'user-key',
-      'user-lock',
-      'user-plus',
-      'user-search',
-      'user-shield',
-      'user-star',
-      'user-x',
-      'person-standing',
-      'person-running',
-      'person-walking',
-      'person-cycling',
-      'person-swimming',
-      'person-sitting',
-      'person-standing',
-      'heart-handshake',
-    ],
-  },
-  {
-    id: 'nature',
-    terms: [
-      'sun',
-      'moon',
-      'cloud',
-      'cloudy',
-      'rain',
-      'snow',
-      'wind',
-      'droplet',
-      'droplets',
-      'flame',
-      'leaf',
-      'tree',
-      'trees',
-      'flower',
-      'mountain',
-      'fish',
-      'bird',
-      'paw',
-      'sprout',
-      'tornado',
-      'thermometer',
-      'umbrella',
-      'waves',
-      'squirrel',
-      'worm',
-      'bug',
-      'crab',
-      'shrimp',
-      'snail',
-      'rabbit',
-      'rat',
-      'shell',
-      'mushroom',
-      'wheat',
-      'apple',
-      'banana',
-      'grape',
-      'citrus',
-      'carrot',
-      'beef',
-      'egg',
-      'nut',
-      'bean',
-      'cannabis',
-      'holly',
-      'clover',
-      'birdhouse',
-      'fish-symbol',
-      'tree-palm',
-      'tree-pine',
-      'leafy-green',
-      'flower-2',
-      'snowflake',
-      'haze',
-      'eclipse',
-      'rainbow',
-      'hurricane',
-      'volcano',
-      'sunrise',
-      'sunset',
-    ],
-  },
-  {
-    id: 'transport',
-    terms: [
-      'car',
-      'cars',
-      'bus',
-      'truck',
-      'train',
-      'plane',
-      'rocket',
-      'bike',
-      'bicycle',
-      'ship',
-      'boat',
-      'anchor',
-      'traffic',
-      'fuel',
-      'parking',
-      'motorbike',
-      'scooter',
-      'ambulance',
-      'tractor',
-      'helicopter',
-      'trailer',
-      'van',
-      'forklift',
-      'sailboat',
-      'kayak',
-      'canoe',
-      'gauge',
-      'steering',
-      'tram',
-      'caravan',
-      'car-taxi-front',
-      'container',
-      'bus-front',
-      'plane-landing',
-      'plane-takeoff',
-      'ship-wheel',
-    ],
-  },
-  {
-    id: 'objects',
-    terms: [
-      'house',
-      'home',
-      'building',
-      'hotel',
-      'hospital',
-      'school',
-      'store',
-      'warehouse',
-      'factory',
-      'gift',
-      'coffee',
-      'cup-soda',
-      'pizza',
-      'cake',
-      'shopping',
-      'credit-card',
-      'wallet',
-      'bag',
-      'shirt',
-      'glasses',
-      'key',
-      'lamp',
-      'sofa',
-      'bed',
-      'bath',
-      'toilet',
-      'utensils',
-      'wine',
-      'beer',
-      'popcorn',
-      'candy',
-      'ice-cream',
-      'tent',
-      'backpack',
-      'briefcase',
-      'brush',
-      'scissors',
-      'hammer',
-      'wrench',
-      'screwdriver',
-      'drill',
-      'saw',
-      'screw',
-      'tool',
-      'tools',
-      'paint',
-      'palette',
-      'paintbrush',
-      'ruler',
-      'pencil',
-      'pen',
-      'trash',
-      'bin',
-      'basket',
-      'fridge',
-      'microwave',
-      'oven',
-      'blender',
-      'washing-machine',
-      'soap',
-      'shower',
-      'cooking',
-      'armchair',
-      'door',
-      'door-open',
-      'stairs',
-      'window',
-      'fence',
-      'bench',
-      'shelf',
-      'mirror',
-      'lamp-desk',
-      'lamp-floor',
-      'lamp-wall',
-      'toilet-paper',
-      'puzzle',
-      'rocking-chair',
-      'toy-brick',
-      'umbrella',
-      'watch',
-      'key-round',
-      'key-square',
-      'shopping-bag',
-      'shopping-basket',
-      'shopping-cart',
-      'handbag',
-      'luggage',
-      'package',
-      'package-2',
-    ],
-  },
-  {
-    id: 'interface',
-    terms: [
-      'settings',
-      'search',
-      'menu',
-      'grid',
-      'layout',
-      'panel',
-      'sidebar',
-      'list',
-      'align',
-      'filter',
-      'sliders',
-      'toggle',
-      'check',
-      'x',
-      'plus',
-      'minus',
-      'more',
-      'ellipsis',
-      'eye',
-      'lock',
-      'unlock',
-      'bell',
-      'calendar',
-      'clock',
-      'timer',
-      'bookmark',
-      'tag',
-      'flag',
-      'cursor',
-      'mouse-pointer',
-      'scan',
-      'focus',
-      'fullscreen',
-      'maximize',
-      'minimize',
-      'zoom',
-      'sort',
-      'columns',
-      'rows',
-      'grip',
-      'handle',
-      'drag',
-      'link',
-      'unlink',
-      'copy',
-      'paste',
-      'trash',
-      'circle-help',
-      'badge-info',
-      'info',
-      'circle-alert',
-      'triangle-alert',
-      'circle-question',
-      'circle-check',
-      'square-check',
-      'circle-x',
-      'square-x',
-      'app-window',
-      'panels',
-      'brackets',
-      'table-of-contents',
-      'between',
-      'split',
-      'command',
-      'option',
-      'pointer',
-      'undo',
-      'redo',
-    ],
-  },
-]
+const KNOWN_CATEGORY_IDS = new Set<string>(ICON_CATEGORIES.map(({ id }) => id))
 
-const matchTerm = (name: string, term: string) => {
-  if (term.includes('-')) return name.includes(term)
-  return name.split('-').includes(term)
+const CATEGORY_LABELS = new Map<CategoryId, string>(
+  ICON_CATEGORIES.map(({ id, label }) => [id, label]),
+)
+
+/**
+ * Slugs that Lucide's catalogue no longer lists (renamed or merged since the
+ * pinned lucide version). They keep a hand-picked category so nothing is
+ * orphaned from the grouped view.
+ */
+const LEGACY_CATEGORIES: Readonly<Record<string, readonly CategoryId[]>> = {
+  'navigation-2': ['navigation'],
+  'navigation-2-off': ['navigation'],
+  'square-split-horizontal': ['layout'],
+  'square-split-vertical': ['layout'],
 }
 
-export const getIconCategory = (name: string): CategoryId => {
-  for (const group of MATCH_GROUPS) {
-    if (group.terms.some((term) => matchTerm(name, term))) {
-      return group.id
-    }
+const resolveCategories = (name: string): readonly CategoryId[] => {
+  const fromMap = ICON_CATEGORY_MAP[name]
+
+  if (fromMap) {
+    const known = fromMap.filter((id): id is CategoryId =>
+      KNOWN_CATEGORY_IDS.has(id),
+    )
+    if (known.length) return known
   }
 
-  return 'symbols'
+  return LEGACY_CATEGORIES[name] ?? []
 }
 
-export const getCategoryCounts = (names: readonly string[]) => {
-  const counts = new Map<CategoryId, number>([
-    ['all', names.length],
-    ...ICON_CATEGORIES.filter(({ id }) => id !== 'all').map(
-      ({ id }) => [id, 0] as const,
-    ),
-  ])
+const membershipCache = new Map<string, readonly CategoryId[]>()
 
-  for (const name of names) {
-    const category = getIconCategory(name)
-    counts.set(category, (counts.get(category) ?? 0) + 1)
-  }
+/** Every Lucide category an icon belongs to, primary first. */
+export const getIconCategories = (name: string): readonly CategoryId[] => {
+  const cached = membershipCache.get(name)
+  if (cached) return cached
 
-  return counts
+  const categories = resolveCategories(name)
+  membershipCache.set(name, categories)
+  return categories
 }
+
+/** Lucide's leading tag — what the preview panel shows. */
+export const getIconCategory = (name: string): CategoryId | null =>
+  getIconCategories(name)[0] ?? null
+
+export const getCategoryLabel = (id: CategoryId): string =>
+  CATEGORY_LABELS.get(id) ?? ''
