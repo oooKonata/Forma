@@ -10,8 +10,6 @@ import { ICON_LIBRARY } from '@/data/icon-library'
 import type { LibraryIcon } from '@/types/icon'
 import { searchIcons } from '@/utils/icon-search'
 
-const PAGE_SIZE = 120
-
 const CATEGORY_COUNTS = getCategoryCounts(
   ICON_LIBRARY.map((icon) => icon.name),
 )
@@ -25,8 +23,8 @@ const CATEGORY_MEMBERSHIP = new Map(
 
 export const useLibraryStore = defineStore('library', () => {
   const query = ref('')
-  const category = ref<CategoryId>('all')
-  const visibleCount = ref(PAGE_SIZE)
+  const activeAnchor = ref<CategoryId>('all')
+  const jumpAt = ref(0)
   const selectedName = ref<string | null>(
     ICON_LIBRARY[0]?.name ?? null,
   )
@@ -38,26 +36,26 @@ export const useLibraryStore = defineStore('library', () => {
     })),
   )
 
-  const categoryIcons = computed(() =>
-    category.value === 'all'
-      ? ICON_LIBRARY
-      : ICON_LIBRARY.filter(
-          (icon) =>
-            CATEGORY_MEMBERSHIP.get(icon.name) === category.value,
-        ),
+  const hasQuery = computed(() => query.value.trim().length > 0)
+
+  const allIcons = computed(() => ICON_LIBRARY)
+
+  /** Every category with its icons, in render order — the anchor targets. */
+  const sections = computed(() =>
+    ICON_CATEGORIES.filter((item) => item.id !== 'all').map((item) => ({
+      ...item,
+      icons: ICON_LIBRARY.filter(
+        (icon) => CATEGORY_MEMBERSHIP.get(icon.name) === item.id,
+      ),
+    })),
   )
 
-  const filteredIcons = computed(() =>
-    searchIcons(categoryIcons.value, query.value),
+  const searchResults = computed(() =>
+    hasQuery.value ? searchIcons(ICON_LIBRARY, query.value) : [],
   )
 
-  const visibleIcons = computed(() =>
-    filteredIcons.value.slice(0, visibleCount.value),
-  )
-
-  const resultCount = computed(() => filteredIcons.value.length)
-  const hasMore = computed(
-    () => visibleCount.value < filteredIcons.value.length,
+  const resultCount = computed(() =>
+    hasQuery.value ? searchResults.value.length : ICON_LIBRARY.length,
   )
 
   const selectedIcon = computed<LibraryIcon | null>(() => {
@@ -76,58 +74,53 @@ export const useLibraryStore = defineStore('library', () => {
     query.value = ''
   }
 
-  const setCategory = (value: CategoryId) => {
-    category.value = value
+  const setAnchor = (value: CategoryId) => {
+    activeAnchor.value = value
   }
 
-  const loadMore = () => {
-    visibleCount.value = Math.min(
-      visibleCount.value + PAGE_SIZE,
-      filteredIcons.value.length,
-    )
+  /** Marks a programmatic jump so the scroll spy lets it finish first. */
+  const markJump = () => {
+    jumpAt.value = performance.now()
   }
 
   const selectIcon = (name: string) => {
     selectedName.value = name
   }
 
-  const ensureSelection = () => {
-    const icons = filteredIcons.value
-    if (!icons.length) {
-      selectedName.value = null
+  const resetFilters = () => {
+    query.value = ''
+    activeAnchor.value = 'all'
+  }
+
+  watch(query, (next) => {
+    if (next.trim()) {
+      activeAnchor.value = 'all'
+      const match = searchResults.value[0]
+      if (match) selectedName.value = match.name
       return
     }
 
-    if (!icons.some((icon) => icon.name === selectedName.value)) {
-      selectedName.value = icons[0].name
+    if (!ICON_LIBRARY.some((icon) => icon.name === selectedName.value)) {
+      selectedName.value = ICON_LIBRARY[0]?.name ?? null
     }
-  }
-
-  const resetFilters = () => {
-    query.value = ''
-    category.value = 'all'
-  }
-
-  watch([query, category], () => {
-    visibleCount.value = PAGE_SIZE
-    ensureSelection()
   })
 
   return {
     query,
-    category,
-    visibleCount,
+    activeAnchor,
+    jumpAt,
     selectedName,
     selectedIcon,
     categories,
-    filteredIcons,
-    visibleIcons,
+    sections,
+    allIcons,
+    searchResults,
+    hasQuery,
     resultCount,
-    hasMore,
     setQuery,
     clearQuery,
-    setCategory,
-    loadMore,
+    setAnchor,
+    markJump,
     selectIcon,
     resetFilters,
   }

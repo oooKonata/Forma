@@ -7,7 +7,10 @@ import {
   SIZE_MAX,
   SIZE_MIN,
   SIZE_STEP,
+  STROKE_MAX,
+  STROKE_MIN,
   clampSize,
+  clampStroke,
   isHexColor,
   isStrokeOption,
 } from '@/constants/settings'
@@ -59,12 +62,16 @@ export const useSettingsStore = defineStore('settings', () => {
     () => ((size.value - SIZE_MIN) / (SIZE_MAX - SIZE_MIN)) * 100,
   )
 
+  const strokeProgress = computed(
+    () => ((strokeWidth.value - STROKE_MIN) / (STROKE_MAX - STROKE_MIN)) * 100,
+  )
+
   const setColor = (nextColor: string) => {
     if (isHexColor(nextColor)) color.value = nextColor.toLowerCase()
   }
 
   const setStrokeWidth = (nextWidth: number) => {
-    if (isStrokeOption(nextWidth)) strokeWidth.value = nextWidth
+    if (isStrokeOption(nextWidth)) strokeWidth.value = clampStroke(nextWidth)
   }
 
   const setSize = (nextSize: number) => {
@@ -102,6 +109,7 @@ export const useSettingsStore = defineStore('settings', () => {
     isDefault,
     isCustomColor,
     sizeProgress,
+    strokeProgress,
     setColor,
     setStrokeWidth,
     setSize,

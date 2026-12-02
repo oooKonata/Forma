@@ -18,7 +18,7 @@ export type IconCategory = {
 }
 
 export const ICON_CATEGORIES: readonly IconCategory[] = [
-  { id: 'all', label: 'All icons' },
+  { id: 'all', label: 'All' },
   { id: 'interface', label: 'Interface' },
   { id: 'arrows', label: 'Arrows' },
   { id: 'communication', label: 'Communication' },

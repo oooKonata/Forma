@@ -1,9 +1,17 @@
 <script setup lang="ts">
 import { RouterView } from 'vue-router'
 import AppHeader from '@/components/AppHeader.vue'
-import AppToast from '@/components/AppToast.vue'
 import LeftSidebar from '@/components/LeftSidebar.vue'
-import RightSidebar from '@/components/RightSidebar.vue'
+import { useOverlayScrollbar } from '@/composables/useOverlayScrollbar'
+
+const {
+  thumbTop,
+  thumbHeight,
+  visible: scrollbarVisible,
+  startDrag,
+  onEnter,
+  onLeave,
+} = useOverlayScrollbar(() => window)
 </script>
 
 <template>
@@ -15,51 +23,74 @@ import RightSidebar from '@/components/RightSidebar.vue'
       <main class="library-main" aria-label="Icon library">
         <RouterView />
       </main>
-      <RightSidebar />
     </div>
 
-    <AppToast />
+    <div
+      class="page-scrollbar"
+      :class="{ 'is-visible': scrollbarVisible }"
+      aria-hidden="true"
+      @pointerenter="onEnter"
+      @pointerleave="onLeave"
+    >
+      <div
+        class="page-scrollbar-thumb"
+        :style="{ top: `${thumbTop}px`, height: `${thumbHeight}px` }"
+        @pointerdown="startDrag"
+      />
+    </div>
   </div>
 </template>
 
 <style scoped>
 .app-shell {
   min-height: 100vh;
+  overflow-x: clip;
 }
 
 .workspace {
   display: grid;
-  grid-template-columns: 264px minmax(0, 1fr) 264px;
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
   align-items: start;
   width: 100%;
-  max-width: 1680px;
+  max-width: var(--workspace-max);
   margin: 0 auto;
-  padding: 0 24px 56px;
-  gap: 32px;
+  padding: 0 var(--workspace-padding);
+  gap: var(--workspace-gap);
 }
 
+/* The page scrolls; the sidebar keeps its own fixed height. */
 .library-main {
   min-width: 0;
-  padding-top: 20px;
+  padding: 0 0 56px;
 }
 
-@media (max-width: 1180px) {
-  .workspace {
-    grid-template-columns: 224px minmax(0, 1fr) 224px;
-    padding: 0 18px 48px;
-    gap: 22px;
-  }
+/* Overlay scrollbar: floats above the page, never takes layout width. */
+.page-scrollbar {
+  position: fixed;
+  top: 0;
+  right: 2px;
+  bottom: 0;
+  z-index: 70;
+  width: 8px;
+  opacity: 0;
+  transition: opacity 180ms ease;
 }
 
-@media (max-width: 900px) {
-  .workspace {
-    grid-template-columns: minmax(0, 1fr);
-    padding: 0 16px 48px;
-    gap: 24px;
-  }
+.page-scrollbar.is-visible {
+  opacity: 1;
+}
 
-  .library-main {
-    padding-top: 16px;
-  }
+.page-scrollbar-thumb {
+  position: absolute;
+  right: 2px;
+  width: 4px;
+  border-radius: 999px;
+  background: rgba(27, 26, 22, 0.18);
+  cursor: default;
+  transition: background-color 150ms ease;
+}
+
+.page-scrollbar-thumb:hover {
+  background: rgba(27, 26, 22, 0.3);
 }
 </style>

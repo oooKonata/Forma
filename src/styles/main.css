@@ -8,10 +8,26 @@
   --line-strong: #cbc5b8;
   --accent: #ff5a36;
   --cream: #f8f5ed;
-  --font-ui: 'Instrument Sans Variable', 'Helvetica Neue', sans-serif;
+  --hover-fill: rgba(27, 26, 22, 0.045);
+  --font-ui:
+    'Inter Variable', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif,
+    'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol',
+    'Noto Color Emoji';
   --font-serif: 'Instrument Serif', Georgia, serif;
   --font-mono: 'SFMono-Regular', ui-monospace, 'Cascadia Mono', Menlo,
     monospace;
+  /* Type scale: even sizes only, 10px is the floor. */
+  --text-caption: 10px;
+  --text-small: 12px;
+  --text-body: 14px;
+  --text-title: 16px;
+  --text-heading: 20px;
+  /* Layout: sidebars are sized by the 6-column colour grid (6 × 36px + 5 × 8px). */
+  --sidebar-width: 256px;
+  --workspace-gap: 32px;
+  --workspace-padding: 24px;
+  --workspace-min: 1024px;
+  --workspace-max: 1680px;
   color-scheme: light;
 }
 
@@ -20,15 +36,21 @@
 }
 
 html {
-  min-width: 320px;
+  min-width: var(--workspace-min);
   min-height: 100%;
   background: var(--paper);
+  /* Overlay scrollbar is drawn in App.vue; the native one takes no width. */
+  scrollbar-width: none;
   -webkit-text-size-adjust: 100%;
+}
+
+html::-webkit-scrollbar {
+  display: none;
 }
 
 body {
   margin: 0;
-  min-width: 320px;
+  min-width: var(--workspace-min);
   min-height: 100vh;
   overflow-x: hidden;
   background:
@@ -41,7 +63,7 @@ body {
   background-attachment: fixed;
   color: var(--ink);
   font-family: var(--font-ui);
-  font-size: 14px;
+  font-size: var(--text-body);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -81,6 +103,7 @@ label:focus-within {
   overflow: hidden;
   clip: rect(0, 0, 0, 0);
   border: 0;
+  /* Collapse the 1px box out of flow; not part of the spacing scale. */
   margin: -1px;
   white-space: nowrap;
 }

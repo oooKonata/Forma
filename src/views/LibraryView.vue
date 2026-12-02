@@ -1,46 +1,150 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, watch } from 'vue'
 import { storeToRefs } from 'pinia'
-import { useInfiniteScroll } from '@/composables/useInfiniteScroll'
-import { useLibraryStore } from '@/stores/library'
-import { useSettingsStore } from '@/stores/settings'
 import IconTile from '@/components/IconTile.vue'
 import UiIcon from '@/components/UiIcon.vue'
+import { useLibraryStore } from '@/stores/library'
+import { useSettingsStore } from '@/stores/settings'
+
+/** Where a section top parks, measured from the viewport top. */
+const ANCHOR_OFFSET = 64
 
 const library = useLibraryStore()
 const settings = useSettingsStore()
-const { visibleIcons, hasMore, visibleCount, query, resultCount } =
-  storeToRefs(library)
+const {
+  sections,
+  allIcons,
+  searchResults,
+  hasQuery,
+  resultCount,
+  query,
+  activeAnchor,
+  jumpAt,
+} = storeToRefs(library)
 const { size } = storeToRefs(settings)
 
-const sentinel = ref<HTMLElement | null>(null)
 const gridStyle = computed<Record<string, string>>(() => ({
   '--icon-size': `${size.value}px`,
 }))
 
-useInfiniteScroll({
-  target: sentinel,
-  canLoadMore: hasMore,
-  revision: visibleCount,
-  onLoad: library.loadMore,
+/** "All" is one continuous grid; any other anchor shows the grouped view. */
+const flatMode = computed(
+  () => !hasQuery.value && activeAnchor.value === 'all',
+)
+
+/** Grouped sections carry the top offset in their own titles. */
+const groupedMode = computed(() => !hasQuery.value && !flatMode.value)
+
+let frame = 0
+
+/** Keeps the sidebar anchors in sync with the scrolling library. */
+const syncActiveAnchor = () => {
+  if (hasQuery.value || flatMode.value) return
+  // Let a programmatic jump finish before the spy takes over again.
+  if (performance.now() - jumpAt.value < 250) return
+
+  const targets = Array.from(
+    document.querySelectorAll<HTMLElement>('[data-anchor]'),
+  )
+  if (!targets.length) return
+
+  let current = targets[0]?.dataset.anchor ?? 'all'
+  for (const target of targets) {
+    if (target.getBoundingClientRect().top > ANCHOR_OFFSET) break
+    current = target.dataset.anchor ?? current
+  }
+
+  // Land on the last section once the page bottoms out.
+  const atBottom =
+    window.innerHeight + window.scrollY >=
+    document.documentElement.scrollHeight - 2
+  if (atBottom) {
+    current = targets[targets.length - 1]?.dataset.anchor ?? current
+  }
+
+  if (current !== activeAnchor.value) {
+    library.setAnchor(current as typeof activeAnchor.value)
+  }
+}
+
+const onScroll = () => {
+  if (frame) return
+  frame = requestAnimationFrame(() => {
+    frame = 0
+    syncActiveAnchor()
+  })
+}
+
+onMounted(() => {
+  window.addEventListener('scroll', onScroll, { passive: true })
+  window.addEventListener('resize', onScroll)
+  requestAnimationFrame(syncActiveAnchor)
 })
 
-watch(query, (nextQuery, previousQuery) => {
-  if (nextQuery && !previousQuery) {
-    window.scrollTo({ top: 0, behavior: 'smooth' })
-  }
+watch([hasQuery, flatMode], async () => {
+  await nextTick()
+  syncActiveAnchor()
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('scroll', onScroll)
+  window.removeEventListener('resize', onScroll)
+  if (frame) cancelAnimationFrame(frame)
 })
 </script>
 
 <template>
-  <section class="library" aria-label="Icon library">
+  <section
+    class="library"
+    :class="{ 'is-grouped': groupedMode }"
+    aria-label="Icon library"
+  >
     <ul
-      v-if="visibleIcons.length"
+      v-if="!hasQuery && flatMode"
       class="icon-grid"
       :style="gridStyle"
     >
       <IconTile
-        v-for="(icon, index) in visibleIcons"
+        v-for="(icon, index) in allIcons"
+        :key="icon.name"
+        :icon="icon"
+        :index="index"
+      />
+    </ul>
+
+    <template v-else-if="!hasQuery">
+      <section
+        v-for="section in sections"
+        :id="`icon-section-${section.id}`"
+        :key="section.id"
+        class="library-section"
+        :data-anchor="section.id"
+        :aria-label="section.label"
+      >
+        <header class="section-head">
+          <div class="section-title">
+            <span class="section-label">{{ section.label }}</span>
+          </div>
+        </header>
+
+        <ul class="icon-grid" :style="gridStyle">
+          <IconTile
+            v-for="(icon, index) in section.icons"
+            :key="icon.name"
+            :icon="icon"
+            :index="index"
+          />
+        </ul>
+      </section>
+    </template>
+
+    <ul
+      v-else-if="searchResults.length"
+      class="icon-grid"
+      :style="gridStyle"
+    >
+      <IconTile
+        v-for="(icon, index) in searchResults"
         :key="icon.name"
         :icon="icon"
         :index="index"
@@ -65,21 +169,48 @@ watch(query, (nextQuery, previousQuery) => {
     <p class="sr-only" aria-live="polite">
       {{ resultCount }} {{ resultCount === 1 ? 'icon' : 'icons' }}
     </p>
-
-    <div ref="sentinel" class="sentinel" aria-hidden="true" />
   </section>
 </template>
 
 <style scoped>
 .library {
   min-height: 420px;
+  padding-top: 24px;
+}
+
+/* Section titles already bring their own 24px; no extra top offset. */
+.library.is-grouped {
+  padding-top: 0;
+}
+
+.library-section {
+  scroll-margin-top: 64px;
+}
+
+.section-head {
+  padding: 24px 0 16px 8px;
+}
+
+.section-title {
+  display: flex;
+  align-items: center;
+  height: 20px;
+}
+
+.section-label {
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-title);
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1;
 }
 
 .icon-grid {
   display: grid;
   grid-template-columns: repeat(
     auto-fill,
-    minmax(calc(var(--icon-size, 24px) + 32px), 1fr)
+    minmax(calc(var(--icon-size, 24px) + 34px), 1fr)
   );
   gap: 12px;
   margin: 0;
@@ -93,7 +224,7 @@ watch(query, (nextQuery, previousQuery) => {
   align-items: center;
   justify-content: center;
   min-height: 430px;
-  gap: 17px;
+  gap: 16px;
   border: 1px dashed var(--line-strong);
   border-radius: 8px;
   color: var(--muted);
@@ -107,21 +238,9 @@ watch(query, (nextQuery, previousQuery) => {
   max-width: min(420px, 72vw);
   overflow: hidden;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--text-small);
   letter-spacing: 0;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.sentinel {
-  width: 100%;
-  height: 1px;
-}
-
-@media (max-width: 620px) {
-  .empty {
-    min-height: 340px;
-    border-radius: 8px;
-  }
 }
 </style>

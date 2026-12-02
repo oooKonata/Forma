@@ -1,49 +1,174 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
+import ColorPicker from '@/components/ColorPicker.vue'
+import IconGlyph from '@/components/IconGlyph.vue'
 import UiIcon from '@/components/UiIcon.vue'
 import {
   PRESET_COLORS,
   SIZE_MAX,
   SIZE_MIN,
   SIZE_STEP,
-  STROKE_OPTIONS,
+  STROKE_MAX,
+  STROKE_MIN,
+  STROKE_STEP,
 } from '@/constants/settings'
+import { useIconActions } from '@/composables/useIconActions'
 import type { CategoryId } from '@/data/icon-categories'
+import { ICON_CATEGORIES, getIconCategory } from '@/data/icon-categories'
 import { useLibraryStore } from '@/stores/library'
 import { useSettingsStore } from '@/stores/settings'
+import { writeClipboard } from '@/utils/clipboard'
 import { contrastOn } from '@/utils/color'
+
+const PREVIEW_SIZE = 96
 
 const numberFormat = new Intl.NumberFormat('en-US')
 
 const library = useLibraryStore()
 const settings = useSettingsStore()
-const { categories, category } = storeToRefs(library)
-const { color, strokeWidth, size, isCustomColor, sizeProgress } =
-  storeToRefs(settings)
+const {
+  categories,
+  activeAnchor,
+  selectedIcon,
+  hasQuery,
+} = storeToRefs(library)
+const {
+  color,
+  strokeWidth,
+  size,
+  isCustomColor,
+  sizeProgress,
+  strokeProgress,
+} = storeToRefs(settings)
+const { copied, copy, download } = useIconActions(selectedIcon)
 
-const rangeStyle = computed<Record<string, string>>(() => ({
+const anchorItems = computed(() => categories.value)
+
+/** Placeholder tag line until icons carry their own tags. */
+const selectedCategoryLabel = computed(() => {
+  const icon = selectedIcon.value
+  if (!icon) return ''
+
+  const id = getIconCategory(icon.name)
+  return ICON_CATEGORIES.find((item) => item.id === id)?.label ?? ''
+})
+
+const nameCopied = ref(false)
+let nameTimer: number | undefined
+
+const copyName = async () => {
+  const name = selectedIcon.value?.name
+  if (!name) return
+
+  try {
+    await writeClipboard(name)
+    nameCopied.value = true
+    window.clearTimeout(nameTimer)
+    nameTimer = window.setTimeout(() => {
+      nameCopied.value = false
+    }, 1400)
+  } catch {
+    nameCopied.value = false
+  }
+}
+
+watch(selectedIcon, () => {
+  window.clearTimeout(nameTimer)
+  nameCopied.value = false
+})
+
+onBeforeUnmount(() => {
+  window.clearTimeout(nameTimer)
+})
+
+const sizeStyle = computed<Record<string, string>>(() => ({
   '--progress': `${sizeProgress.value}%`,
 }))
 
-const selectCategory = (id: CategoryId) => {
-  library.setCategory(id)
-  window.scrollTo({ top: 0, behavior: 'smooth' })
+const strokeStyle = computed<Record<string, string>>(() => ({
+  '--progress': `${strokeProgress.value}%`,
+}))
+
+const strokeLabel = computed(() => `${Number(strokeWidth.value.toFixed(2))}px`)
+
+const colorGrid = ref<HTMLElement | null>(null)
+const anchorList = ref<HTMLElement | null>(null)
+const pickerOpen = ref(false)
+
+/** Reveal the active anchor inside its own scroller, without moving the page. */
+watch(activeAnchor, async (id) => {
+  await nextTick()
+
+  const list = anchorList.value
+  const item = list?.querySelector<HTMLElement>(`[data-anchor-id="${id}"]`)
+  if (!list || !item) return
+
+  const listBox = list.getBoundingClientRect()
+  const itemBox = item.getBoundingClientRect()
+
+  if (itemBox.top < listBox.top) {
+    list.scrollTop -= listBox.top - itemBox.top
+  } else if (itemBox.bottom > listBox.bottom) {
+    list.scrollTop += itemBox.bottom - listBox.bottom
+  }
+})
+
+const togglePicker = () => {
+  pickerOpen.value = !pickerOpen.value
 }
 
-const setFromRange = (event: Event) => {
+const closePicker = () => {
+  pickerOpen.value = false
+}
+
+const selectPreset = (preset: string) => {
+  settings.setColor(preset)
+  pickerOpen.value = false
+}
+
+const applyPickerColor = (next: string) => {
+  settings.setColor(next)
+}
+
+const jumpTo = async (id: CategoryId) => {
+  if (hasQuery.value) library.clearQuery()
+
+  library.markJump()
+  library.setAnchor(id)
+
+  // Let the library switch between the flat "All" grid and the grouped view
+  // before measuring the target section.
+  await nextTick()
+
+  if (id === 'all') {
+    window.scrollTo({ top: 0 })
+    return
+  }
+
+  document
+    .getElementById(`icon-section-${id}`)
+    ?.scrollIntoView({ block: 'start' })
+}
+
+const setSizeFromRange = (event: Event) => {
   settings.setSize(Number((event.target as HTMLInputElement).value))
 }
 
-const selectCustomColor = (event: Event) => {
-  settings.setColor((event.target as HTMLInputElement).value)
+const setStrokeFromRange = (event: Event) => {
+  settings.setStrokeWidth(Number((event.target as HTMLInputElement).value))
 }
 </script>
 
 <template>
   <aside class="left-sidebar" aria-label="Appearance and categories">
-    <div class="appearance">
-      <div class="color-grid" role="group" aria-label="Icon color">
+    <section class="control">
+      <div class="control-head">
+        <span class="control-label">Color</span>
+        <span class="control-value">{{ color.toUpperCase() }}</span>
+      </div>
+
+      <div ref="colorGrid" class="color-grid" role="group" aria-label="Icon color">
         <button
           v-for="preset in PRESET_COLORS"
           :key="preset"
@@ -53,12 +178,9 @@ const selectCustomColor = (event: Event) => {
           :aria-label="`Use color ${preset}`"
           :aria-pressed="color === preset"
           :title="preset"
-          @click="settings.setColor(preset)"
+          @click="selectPreset(preset)"
         >
-          <span
-            class="swatch-fill"
-            :style="{ backgroundColor: preset }"
-          >
+          <span class="swatch-fill" :style="{ backgroundColor: preset }">
             <UiIcon
               v-if="color === preset"
               name="Check"
@@ -69,10 +191,15 @@ const selectCustomColor = (event: Event) => {
           </span>
         </button>
 
-        <label
+        <button
+          type="button"
           class="swatch swatch-custom"
-          :class="{ 'is-active': isCustomColor }"
+          :class="{ 'is-active': isCustomColor, 'is-open': pickerOpen }"
           title="Custom color"
+          aria-label="Choose a custom color"
+          aria-haspopup="dialog"
+          :aria-expanded="pickerOpen"
+          @click="togglePicker"
         >
           <span
             class="swatch-fill"
@@ -94,98 +221,177 @@ const selectCustomColor = (event: Event) => {
               color="#fffdf7"
             />
           </span>
-          <input
-            type="color"
-            :value="color"
-            aria-label="Choose a custom color"
-            @input="selectCustomColor"
-          />
-        </label>
-      </div>
-
-      <div class="stroke-options" role="group" aria-label="Stroke width">
-        <button
-          v-for="width in STROKE_OPTIONS"
-          :key="width"
-          type="button"
-          class="stroke-option"
-          :class="{ 'is-active': strokeWidth === width }"
-          :aria-label="`Stroke width ${width}`"
-          :aria-pressed="strokeWidth === width"
-          :title="`Stroke ${width}`"
-          @click="settings.setStrokeWidth(width)"
-        >
-          <span
-            class="stroke-sample"
-            :style="{ height: `${width}px` }"
-            aria-hidden="true"
-          />
-          <span class="stroke-value" aria-hidden="true">{{ width }}</span>
         </button>
       </div>
 
-      <div class="size-control">
-        <div class="size-stepper">
-          <button
-            type="button"
-            class="mini-button"
-            :disabled="size <= SIZE_MIN"
-            aria-label="Decrease icon size"
-            title="Decrease size"
-            @click="settings.decreaseSize()"
-          >
-            <UiIcon name="Minus" :size="13" />
-          </button>
+      <ColorPicker
+        v-if="pickerOpen"
+        :model-value="color"
+        :anchor="colorGrid"
+        @update:model-value="applyPickerColor"
+        @close="closePicker"
+      />
+    </section>
 
-          <output class="size-output" aria-label="Icon size">
-            {{ size }}
-          </output>
+    <section class="control">
+      <div class="control-head">
+        <label class="control-label" for="stroke-range">Stroke width</label>
+        <output class="control-value" for="stroke-range">
+          {{ strokeLabel }}
+        </output>
+      </div>
 
-          <button
-            type="button"
-            class="mini-button"
-            :disabled="size >= SIZE_MAX"
-            aria-label="Increase icon size"
-            title="Increase size"
-            @click="settings.increaseSize()"
-          >
-            <UiIcon name="Plus" :size="13" />
-          </button>
-        </div>
-
+      <div class="range-field" :style="strokeStyle">
         <input
-          class="size-range"
+          id="stroke-range"
+          class="range-input"
+          type="range"
+          :min="STROKE_MIN"
+          :max="STROKE_MAX"
+          :step="STROKE_STEP"
+          :value="strokeWidth"
+          :aria-valuetext="`${strokeLabel} stroke width`"
+          @input="setStrokeFromRange"
+        />
+      </div>
+    </section>
+
+    <section class="control">
+      <div class="control-head">
+        <label class="control-label" for="size-range">Size</label>
+        <output class="control-value" for="size-range">
+          {{ size }}px
+        </output>
+      </div>
+
+      <div class="range-field" :style="sizeStyle">
+        <input
+          id="size-range"
+          class="range-input"
           type="range"
           :min="SIZE_MIN"
           :max="SIZE_MAX"
           :step="SIZE_STEP"
           :value="size"
-          :style="rangeStyle"
           :aria-valuetext="`${size} pixels`"
-          aria-label="Icon size"
-          @input="setFromRange"
+          @input="setSizeFromRange"
         />
       </div>
-    </div>
+    </section>
 
-    <div class="divider" aria-hidden="true" />
+    <section class="anchors">
+      <div class="control-head">
+        <span class="control-label">Categories</span>
+      </div>
 
-    <nav class="categories" aria-label="Categories">
-      <button
-        v-for="item in categories"
-        :key="item.id"
-        type="button"
-        class="category"
-        :class="{ 'is-active': category === item.id }"
-        :aria-pressed="category === item.id"
-        @click="selectCategory(item.id)"
-      >
-        <span class="category-label">{{ item.label }}</span>
-        <span class="category-count">
-          {{ numberFormat.format(item.count) }}
-        </span>
-      </button>
-    </nav>
+      <nav ref="anchorList" class="anchor-list" aria-label="Categories">
+        <button
+          v-for="item in anchorItems"
+          :key="item.id"
+          type="button"
+          class="anchor"
+          :data-anchor-id="item.id"
+          :class="{ 'is-active': activeAnchor === item.id }"
+          :aria-current="activeAnchor === item.id ? 'true' : undefined"
+          @click="jumpTo(item.id)"
+        >
+          <span class="anchor-label">{{ item.label }}</span>
+          <span class="anchor-count">
+            {{ numberFormat.format(item.count) }}
+          </span>
+        </button>
+      </nav>
+    </section>
+
+    <section class="preview" aria-label="Selected icon">
+      <div class="preview-grid">
+        <svg
+          class="preview-lattice"
+          viewBox="0 0 24 24"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <line
+            v-for="step in 23"
+            :key="`v-${step}`"
+            :x1="step"
+            y1="0"
+            :x2="step"
+            y2="24"
+          />
+          <line
+            v-for="step in 23"
+            :key="`h-${step}`"
+            x1="0"
+            :y1="step"
+            x2="24"
+            :y2="step"
+          />
+        </svg>
+
+        <IconGlyph
+          v-if="selectedIcon"
+          :nodes="selectedIcon.nodes"
+          :size="PREVIEW_SIZE"
+          :color="color"
+          :stroke-width="strokeWidth"
+        />
+      </div>
+
+      <div class="preview-meta">
+        <div class="preview-name-row">
+          <div class="preview-name-box">
+            <span class="preview-name">{{ selectedIcon?.name ?? '—' }}</span>
+          </div>
+          <button
+            v-if="selectedIcon"
+            type="button"
+            class="name-copy"
+            :class="{ 'is-copied': nameCopied }"
+            :aria-label="nameCopied ? 'Name copied' : 'Copy icon name'"
+            :title="nameCopied ? 'Copied' : 'Copy name'"
+            @click="copyName"
+          >
+            <UiIcon
+              :name="nameCopied ? 'Check' : 'Copy'"
+              :size="14"
+              :stroke-width="2"
+            />
+          </button>
+        </div>
+        <div class="preview-tag">{{ selectedCategoryLabel }}</div>
+      </div>
+
+      <div class="preview-actions">
+        <button
+          type="button"
+          class="action-button is-primary"
+          :disabled="!selectedIcon"
+          :title="copied ? 'Copied' : 'Copy SVG'"
+          aria-label="Copy SVG"
+          @click="copy"
+        >
+          <UiIcon
+            :name="copied ? 'Check' : 'Copy'"
+            :size="14"
+            :stroke-width="2"
+          />
+          <span>{{ copied ? 'Copied' : 'Copy' }}</span>
+        </button>
+
+        <button
+          type="button"
+          class="action-button"
+          :disabled="!selectedIcon"
+          title="Download SVG"
+          aria-label="Download SVG"
+          @click="download"
+        >
+          <UiIcon name="Download" :size="14" :stroke-width="2" />
+          <span>Download</span>
+        </button>
+      </div>
+    </section>
   </aside>
 </template>
 
@@ -193,22 +399,59 @@ const selectCustomColor = (event: Event) => {
 .left-sidebar {
   position: sticky;
   top: 64px;
-  max-height: calc(100vh - 64px);
-  padding: 20px 0 24px;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
-}
-
-.appearance {
   display: flex;
   flex-direction: column;
-  gap: 15px;
+  height: calc(100vh - 64px);
+  padding: 24px 0;
+  gap: 24px;
+  /* Normal heights fit without scrolling; when the viewport gets shorter the
+     whole column scrolls instead of shrinking the preview. */
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.left-sidebar::-webkit-scrollbar {
+  display: none;
+}
+
+.control,
+.preview {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+}
+
+.control {
+  gap: 8px;
+}
+
+.control-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 20px;
+  gap: 12px;
+}
+
+.control-label {
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-body);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.control-value {
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
 }
 
 .color-grid {
   display: grid;
-  grid-template-columns: repeat(5, 36px);
+  grid-template-columns: repeat(6, 36px);
   gap: 8px;
 }
 
@@ -236,31 +479,25 @@ const selectCustomColor = (event: Event) => {
 }
 
 .swatch:hover::before {
-  border-color: var(--line-strong);
+  border-color: var(--line);
 }
 
 .swatch.is-active::before {
-  border-color: var(--ink);
+  border-color: var(--line-strong);
 }
 
 .swatch-fill {
+  position: absolute;
+  inset: 0;
   display: grid;
-  width: 25px;
-  height: 25px;
+  width: 24px;
+  height: 24px;
+  margin: auto;
   place-items: center;
   border-radius: 50%;
   box-shadow:
     inset 0 0 0 1px rgba(0, 0, 0, 0.08),
     0 1px 2px rgba(27, 26, 22, 0.06);
-  transition: transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-.swatch:hover .swatch-fill {
-  transform: scale(1.08);
-}
-
-.swatch.is-active .swatch-fill {
-  transform: scale(0.88);
 }
 
 .swatch-fill.is-gradient {
@@ -281,124 +518,43 @@ const selectCustomColor = (event: Event) => {
   overflow: hidden;
 }
 
-.swatch-custom input {
+.swatch-custom.is-open::before {
+  border-color: var(--line-strong);
+}
+
+.range-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 20px;
+}
+
+/* The rail is one thumb width shorter than the input, so at either extreme
+   its end sits on the thumb's centre while the thumb stays flush with the
+   panel edge. The native track is transparent and keeps the full travel. */
+.range-field::before {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-
-.stroke-options {
-  display: grid;
-  grid-template-columns: repeat(5, 36px);
-  gap: 8px;
-}
-
-.stroke-option {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 40px;
-  gap: 6px;
-  padding: 0;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--ink);
-  cursor: pointer;
-  transition:
-    background-color 150ms ease,
-    color 150ms ease;
-}
-
-.stroke-option:hover {
-  background: rgba(27, 26, 22, 0.045);
-}
-
-.stroke-option.is-active {
-  background: var(--ink);
-  color: var(--cream);
-}
-
-.stroke-sample {
-  width: 18px;
+  top: 0;
+  right: 8px;
+  bottom: 0;
+  left: 8px;
+  height: 2px;
+  margin-block: auto;
   border-radius: 999px;
-  background: currentColor;
+  background: linear-gradient(
+    to right,
+    var(--ink) 0 var(--progress),
+    var(--line) var(--progress) 100%
+  );
+  content: '';
+  pointer-events: none;
 }
 
-.stroke-value {
-  font-family: var(--font-mono);
-  font-size: 8px;
-  letter-spacing: 0.02em;
-  line-height: 1;
-  opacity: 0.5;
-}
-
-.stroke-option.is-active .stroke-value {
-  opacity: 0.65;
-}
-
-.size-control {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-right: 4px;
-}
-
-.size-stepper {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.mini-button {
-  display: grid;
-  width: 27px;
-  height: 27px;
-  padding: 0;
-  place-items: center;
-  border: 1px solid var(--line);
-  border-radius: 50%;
-  background: var(--paper-card);
-  color: var(--ink);
-  cursor: pointer;
-  transition:
-    border-color 150ms ease,
-    background-color 150ms ease,
-    color 150ms ease,
-    opacity 150ms ease;
-}
-
-.mini-button:hover:not(:disabled) {
-  border-color: var(--ink);
-  background: var(--ink);
-  color: var(--cream);
-}
-
-.mini-button:disabled {
-  cursor: default;
-  opacity: 0.3;
-}
-
-.size-output {
-  min-width: 38px;
-  font-family: var(--font-mono);
-  font-size: 15px;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.04em;
-  line-height: 1;
-  text-align: center;
-}
-
-.size-range {
+.range-input {
+  position: relative;
+  z-index: 1;
   width: 100%;
-  height: 18px;
+  height: 20px;
   margin: 0;
   padding: 0;
   appearance: none;
@@ -406,167 +562,283 @@ const selectCustomColor = (event: Event) => {
   cursor: pointer;
 }
 
-.size-range::-webkit-slider-runnable-track {
-  height: 2px;
+.range-input::-webkit-slider-runnable-track {
+  height: 16px;
   border-radius: 999px;
-  background: linear-gradient(
-    to right,
-    var(--ink) 0 var(--progress),
-    var(--line) var(--progress) 100%
-  );
+  background: transparent;
 }
 
-.size-range::-webkit-slider-thumb {
-  width: 13px;
-  height: 13px;
-  margin-top: -5.5px;
+/* The native track is as tall as the thumb, so the thumb centres itself and
+   needs no negative margin; the visible 2px rail is drawn by .range-field. */
+.range-input::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
   appearance: none;
   border: 1.5px solid var(--ink);
   border-radius: 50%;
   background: var(--paper-card);
   box-shadow: 0 1px 3px rgba(27, 26, 22, 0.12);
-  transition: transform 140ms ease;
+  transition: box-shadow 140ms ease;
 }
 
-.size-range:hover::-webkit-slider-thumb {
-  transform: scale(1.08);
+/* Hover cue stays inside the thumb: an outward ring or a scale would be
+   clipped at the track ends and would re-trigger the sidebar scrollbar. */
+.range-input:hover::-webkit-slider-thumb {
+  box-shadow:
+    inset 0 0 0 2px rgba(27, 26, 22, 0.1),
+    0 1px 3px rgba(27, 26, 22, 0.12);
 }
 
-.size-range::-moz-range-track {
+.range-input::-moz-range-track {
+  height: 16px;
+  border-radius: 999px;
+  background: transparent;
+}
+
+.range-input::-moz-range-progress {
   height: 2px;
   border-radius: 999px;
-  background: var(--line);
+  background: transparent;
 }
 
-.size-range::-moz-range-progress {
-  height: 2px;
-  border-radius: 999px;
-  background: var(--ink);
-}
-
-.size-range::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
+.range-input::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
   border: 1.5px solid var(--ink);
   border-radius: 50%;
   background: var(--paper-card);
 }
 
-.divider {
-  height: 1px;
-  margin: 20px 0 12px;
-  background: var(--line);
-}
-
-.categories {
+.anchors {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
-  gap: 1px;
+  /* Header 20 + gap 8 + the list's six-row minimum: the section may never
+     shrink below this, so short viewports scroll the column instead. */
+  min-height: calc(28px + 6 * 32px + 5 * 2px);
+  gap: 8px;
 }
 
-.category {
+.anchor-list {
   display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  /* Six 32px rows plus their 2px gaps stay visible no matter the height. */
+  min-height: calc(6 * 32px + 5 * 2px);
+  gap: 2px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.anchor-list::-webkit-scrollbar {
+  display: none;
+}
+
+/* Fixed 32px rows, content centred; only hover insets the text by 4px. */
+.anchor {
+  display: flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  padding: 7px 9px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  gap: 12px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
   color: var(--muted);
   cursor: pointer;
   text-align: left;
   transition:
     background-color 150ms ease,
-    color 150ms ease;
+    color 150ms ease,
+    padding 150ms ease;
 }
 
-.category:hover {
-  background: rgba(27, 26, 22, 0.045);
+.anchor:hover {
+  padding: 0 8px;
+  background: var(--hover-fill);
   color: var(--ink);
 }
 
-.category.is-active {
-  background: var(--ink);
-  color: var(--cream);
+.anchor.is-active {
+  color: var(--accent);
 }
 
-.category-label {
+.anchor-label {
   font-family: var(--font-ui);
-  font-size: 12px;
+  font-size: var(--text-small);
   font-weight: 450;
   letter-spacing: 0.005em;
 }
 
-.category-count {
+.anchor-count {
+  color: inherit;
   font-family: var(--font-mono);
-  font-size: 8.5px;
+  font-size: var(--text-small);
   letter-spacing: -0.02em;
-  opacity: 0.52;
 }
 
-.category.is-active .category-count {
-  opacity: 0.6;
+.preview {
+  gap: 0;
 }
 
-@media (max-width: 1180px) {
-  .left-sidebar {
-    max-height: calc(100vh - 64px);
-  }
-
-  .color-grid,
-  .stroke-options {
-    grid-template-columns: repeat(5, 34px);
-    gap: 7px;
-  }
-
-  .swatch {
-    width: 34px;
-    height: 34px;
-  }
-
-  .swatch-fill {
-    width: 23px;
-    height: 23px;
-  }
-
-  .stroke-option {
-    width: 34px;
-  }
+.preview-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 16px 0 20px;
 }
 
-@media (max-width: 900px) {
-  .left-sidebar {
-    position: static;
-    max-height: none;
-    padding: 16px 0 0;
-    overflow: visible;
-  }
+.preview-name-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 4px;
+}
 
-  .color-grid,
-  .stroke-options {
-    grid-template-columns: repeat(5, 34px);
-  }
+/* 24px slot keeps the name row and the copy button on the same rhythm. */
+.preview-name-box {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 0;
+  height: 24px;
+}
 
-  .categories {
-    flex-direction: row;
-    padding-bottom: 4px;
-    gap: 6px;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
+.preview-name {
+  overflow: hidden;
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-heading);
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
-  .categories::-webkit-scrollbar {
-    display: none;
-  }
+/* Name-only copy: revealed while hovering the name row. */
+.name-copy {
+  display: grid;
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease;
+}
 
-  .category {
-    flex: 0 0 auto;
-    width: auto;
-    gap: 12px;
-    padding: 7px 10px;
-    border: 1px solid var(--line);
-    white-space: nowrap;
-  }
+.preview-name-row:hover .name-copy,
+.name-copy:focus-visible,
+.name-copy.is-copied {
+  opacity: 1;
+}
+
+.name-copy:hover {
+  background: var(--hover-fill);
+  color: var(--ink);
+}
+
+.preview-tag {
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-small);
+  letter-spacing: 0;
+  line-height: 1.2;
+}
+
+.preview-grid {
+  position: relative;
+  display: grid;
+  box-sizing: border-box;
+  width: 100%;
+  aspect-ratio: 1;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+}
+
+/* 24 cells drawn between the frame: no line ever sits on the border. */
+.preview-lattice {
+  position: absolute;
+  inset: 0;
+  color: rgba(27, 26, 22, 0.08);
+  pointer-events: none;
+}
+
+.preview-lattice line {
+  stroke: currentColor;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+/* The icon glyph fills the frame; the lattice keeps its own inset. */
+.preview-grid > :deep(svg:not(.preview-lattice)) {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.preview-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.action-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 12px;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper-card);
+  color: var(--ink);
+  cursor: pointer;
+  font-family: var(--font-ui);
+  font-size: var(--text-body);
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    opacity 150ms ease;
+}
+
+.action-button:hover:not(:disabled) {
+  border-color: var(--ink);
+}
+
+.action-button.is-primary {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--cream);
+}
+
+.action-button.is-primary:hover:not(:disabled) {
+  background: #2a2924;
+}
+
+.action-button:disabled {
+  cursor: default;
+  opacity: 0.35;
 }
 </style>

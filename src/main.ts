@@ -1,6 +1,6 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
-import '@fontsource-variable/instrument-sans'
+import '@fontsource-variable/inter'
 import '@fontsource/instrument-serif/400-italic.css'
 import '@/styles/main.css'
 import App from '@/App.vue'

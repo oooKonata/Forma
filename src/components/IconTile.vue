@@ -73,7 +73,7 @@ const select = () => {
   display: grid;
   width: 100%;
   height: 100%;
-  padding: 15px;
+  padding: 16px;
   place-items: center;
   border: 1px solid var(--paper-card);
   border-radius: 8px;
@@ -111,15 +111,15 @@ const select = () => {
 
 .tile-tooltip {
   position: absolute;
-  top: calc(100% + 7px);
+  top: calc(100% + 8px);
   left: 50%;
   z-index: 10;
-  padding: 5px 8px;
+  padding: 4px 8px;
   border-radius: 6px;
   background: var(--ink);
   color: var(--cream);
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: var(--text-caption);
   letter-spacing: -0.01em;
   line-height: 1.2;
   opacity: 0;
@@ -133,13 +133,13 @@ const select = () => {
 
 .tile-tooltip::before {
   position: absolute;
-  top: -3px;
+  top: 0;
   left: 50%;
   width: 6px;
   height: 6px;
   background: var(--ink);
   content: '';
-  transform: translateX(-50%) rotate(45deg);
+  transform: translate(-50%, -50%) rotate(45deg);
 }
 
 .tile:hover .tile-tooltip,
@@ -151,7 +151,7 @@ const select = () => {
 @keyframes tile-in {
   from {
     opacity: 0;
-    transform: translateY(5px);
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
