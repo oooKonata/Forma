@@ -84,7 +84,7 @@ const onFocus = (event: FocusEvent) => {
   padding: 0;
   place-items: center;
   border: 1px solid var(--paper-card);
-  border-radius: 8px;
+  border-radius: 12px;
   background: var(--paper-card);
   color: var(--ink);
   cursor: pointer;

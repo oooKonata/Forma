@@ -57,14 +57,16 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+/* Lucide-style label: 24px plate, 6px radius, 8px side padding, and the label
+   centred by filling the whole 24px slot with its line box (no flex jiggle). */
 .icon-tooltip {
   position: fixed;
   z-index: 80;
   height: 24px;
   padding: 0 8px;
   border-radius: 6px;
-  background: var(--ink);
-  color: var(--cream);
+  background: var(--tooltip-bg);
+  color: var(--tooltip-ink);
   font-family: var(--font-ui);
   font-size: var(--text-small);
   font-weight: 500;
@@ -73,15 +75,16 @@ onBeforeUnmount(() => {
   white-space: nowrap;
   opacity: 0;
   pointer-events: none;
-  transform: translate(-50%, -2px);
+  transform: translate(-50%, 2px) scale(0.96);
+  transform-origin: 50% 0;
   transition:
-    opacity 140ms ease,
-    transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    opacity 120ms ease,
+    transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .icon-tooltip.is-visible {
   opacity: 1;
-  transform: translate(-50%, 0);
+  transform: translate(-50%, 0) scale(1);
 }
 
 @media (prefers-reduced-motion: reduce) {

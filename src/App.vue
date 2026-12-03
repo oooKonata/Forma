@@ -1,52 +1,67 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, provide, ref } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
 import AppHeader from '@/components/AppHeader.vue'
 import IconTooltip from '@/components/IconTooltip.vue'
 import LeftSidebar from '@/components/LeftSidebar.vue'
+import OverlayScrollbar from '@/components/OverlayScrollbar.vue'
 import RightSidebar from '@/components/RightSidebar.vue'
-import { useOverlayScrollbar } from '@/composables/useOverlayScrollbar'
+import { installHoverTips } from '@/composables/hoverTip'
+import { libraryScrollKey } from '@/composables/scrollTarget'
 
 const route = useRoute()
 /** The editor needs the full canvas: no filter column on non-library pages. */
 const showSidebar = computed(() => route.name === 'library')
 
-const {
-  thumbTop,
-  thumbHeight,
-  visible: scrollbarVisible,
-  startDrag,
-  onEnter,
-  onLeave,
-} = useOverlayScrollbar(() => window)
+const libraryViewport = ref<HTMLElement | null>(null)
+const guideViewport = ref<HTMLElement | null>(null)
+
+provide(libraryScrollKey, () => libraryViewport.value)
+
+/** Controls keep plain `title` attributes; route them through the shared plate. */
+let disposeHoverTips: (() => void) | null = null
+
+onMounted(() => {
+  disposeHoverTips = installHoverTips()
+})
+
+onBeforeUnmount(() => {
+  disposeHoverTips?.()
+  disposeHoverTips = null
+})
 </script>
 
 <template>
   <div class="app-shell">
-    <AppHeader />
+    <!-- Fixed canvas: the page keeps its design width and scrolls sideways
+         instead of squeezing the three columns when the window gets narrower. -->
+    <div class="app-scroll">
+      <div class="app-canvas">
+        <AppHeader />
 
-    <div class="workspace" :class="{ 'is-full': !showSidebar }">
-      <LeftSidebar v-if="showSidebar" />
-      <div v-if="showSidebar" class="workspace-rule" aria-hidden="true" />
-      <main class="library-main" aria-label="Icon library">
-        <RouterView />
-      </main>
-      <div v-if="showSidebar" class="workspace-rule" aria-hidden="true" />
-      <RightSidebar v-if="showSidebar" />
-    </div>
-
-    <div
-      class="page-scrollbar"
-      :class="{ 'is-visible': scrollbarVisible }"
-      aria-hidden="true"
-      @pointerenter="onEnter"
-      @pointerleave="onLeave"
-    >
-      <div
-        class="page-scrollbar-thumb"
-        :style="{ top: `${thumbTop}px`, height: `${thumbHeight}px` }"
-        @pointerdown="startDrag"
-      />
+        <div class="workspace-frame">
+          <div v-if="showSidebar" class="workspace">
+            <LeftSidebar />
+    
+            <!-- Each column owns its scroll region; the page itself never scrolls. -->
+            <main class="library-main" aria-label="Icon library">
+              <div ref="libraryViewport" class="library-viewport scroll-viewport">
+                <RouterView />
+              </div>
+              <OverlayScrollbar :target="libraryViewport" />
+            </main>
+    
+            <RightSidebar />
+          </div>
+    
+          <div v-else class="guide-frame">
+            <div ref="guideViewport" class="workspace is-full scroll-viewport">
+              <RouterView />
+            </div>
+            <OverlayScrollbar :target="guideViewport" />
+          </div>
+        </div>
+      </div>
     </div>
 
     <IconTooltip />
@@ -55,78 +70,127 @@ const {
 
 <style scoped>
 .app-shell {
-  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+}
+
+/* Horizontal-only scroller around the fixed canvas; each column still owns its
+   own vertical scroll, so the page never scrolls vertically as a whole. */
+.app-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(27, 26, 22, 0.18) transparent;
+}
+
+.app-scroll::-webkit-scrollbar {
+  height: 6px;
+}
+
+.app-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.app-scroll::-webkit-scrollbar-thumb {
+  background: rgba(27, 26, 22, 0.16);
+  border-radius: 3px;
+}
+
+.app-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(27, 26, 22, 0.3);
+}
+
+/* The design width is fixed: narrower windows scroll instead of squeezing the
+   three columns, wider ones keep the canvas centered. */
+.app-canvas {
+  display: flex;
+  flex-direction: column;
+  width: var(--workspace-max);
+  height: 100%;
+  margin: 0 auto;
+}
+
+.workspace-frame {
+  position: relative;
+  flex: 1;
+  min-height: 0;
 }
 
 .workspace {
   display: grid;
-  /* sidebar · rule band · grid; the band itself carries the 48px gap. */
+  /* Each side column owns its 24px gutter (the half of the 48px band next to
+     it), so its scroll thumb can sit 4px off the divider instead of on top of
+     the content. The middle track is fluid so a 1024px window still fits. */
   grid-template-columns:
-    var(--sidebar-width) var(--workspace-divider) var(--library-width)
-    var(--workspace-divider) var(--sidebar-width);
-  align-items: start;
-  /* Fixed: below the 版心 the page scrolls instead of squeezing the grid. */
-  width: var(--workspace-max);
+    calc(var(--sidebar-width) + var(--workspace-gutter))
+    minmax(0, 1fr)
+    calc(var(--sidebar-width) + var(--workspace-gutter));
+  grid-template-rows: minmax(0, 1fr);
+  width: 100%;
+  max-width: var(--workspace-max);
+  height: 100%;
   margin: 0 auto;
   padding: 0 var(--workspace-padding);
-  row-gap: var(--workspace-gap);
   column-gap: 0;
+  row-gap: 0;
+}
+
+/* Columns scroll inside the pinned frame, so none of them may grow the row. */
+.workspace > * {
+  min-height: 0;
+}
+
+.guide-frame {
+  position: relative;
+  height: 100%;
 }
 
 .workspace.is-full {
   width: 100%;
   max-width: var(--workspace-max);
   grid-template-columns: minmax(0, 1fr);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
-/* Vertical rule, centred in the band so it sits 24px off the sidebar. */
-.workspace-rule {
+/* The divider sits on the middle column's edges, one hairline wide. */
+.library-main {
   position: relative;
-  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: 100%;
 }
 
-.workspace-rule::before {
+.library-main::before,
+.library-main::after {
   content: '';
   position: absolute;
-  inset: 0 auto 0 50%;
+  top: 0;
+  bottom: 0;
   width: 1px;
   background: rgba(27, 26, 22, 0.05);
+  pointer-events: none;
 }
 
-/* The page scrolls; the sidebar keeps its own fixed height. */
-.library-main {
-  min-width: 0;
-  padding: 0 0 24px;
+.library-main::before {
+  left: 0;
 }
 
-/* Overlay scrollbar: floats above the page, never takes layout width. */
-.page-scrollbar {
-  position: fixed;
-  top: 0;
-  right: 2px;
-  bottom: 0;
-  z-index: 70;
-  width: 8px;
-  opacity: 0;
-  transition: opacity 180ms ease;
+.library-main::after {
+  right: 0;
 }
 
-.page-scrollbar.is-visible {
-  opacity: 1;
-}
-
-.page-scrollbar-thumb {
-  position: absolute;
-  right: 2px;
-  width: 4px;
-  border-radius: 999px;
-  background: rgba(27, 26, 22, 0.18);
-  cursor: default;
-  transition: background-color 150ms ease;
-}
-
-.page-scrollbar-thumb:hover {
-  background: rgba(27, 26, 22, 0.3);
+.library-viewport {
+  flex: 1;
+  min-height: 0;
+  padding: 0 var(--workspace-gutter) 24px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 </style>
-

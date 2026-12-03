@@ -1,20 +1,23 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
+import type { IconNode } from 'lucide'
 import IconGlyph from '@/components/IconGlyph.vue'
+import OverlayScrollbar from '@/components/OverlayScrollbar.vue'
 import UiIcon from '@/components/UiIcon.vue'
 import { useIconActions } from '@/composables/useIconActions'
 import { ICON_CATEGORIES, getIconCategory } from '@/data/icon-categories'
 import { useLibraryStore } from '@/stores/library'
 import { useSettingsStore } from '@/stores/settings'
 import { writeClipboard } from '@/utils/clipboard'
+import { makeSvg } from '@/utils/svg'
 
 const PREVIEW_SIZE = 96
 
 const library = useLibraryStore()
 const settings = useSettingsStore()
 const { selectedIcon } = storeToRefs(library)
-const { color, strokeWidth } = storeToRefs(settings)
+const { color, strokeWidth, size } = storeToRefs(settings)
 const { copied, copy, download } = useIconActions(selectedIcon)
 
 /** Placeholder tag line until icons carry their own tags. */
@@ -25,6 +28,102 @@ const selectedCategoryLabel = computed(() => {
   const id = getIconCategory(icon.name)
   return ICON_CATEGORIES.find((item) => item.id === id)?.label ?? ''
 })
+
+/** The exact markup the copy/download buttons hand out. */
+const svgCode = computed(() => {
+  const icon = selectedIcon.value
+  if (!icon) return ''
+
+  return makeSvg(icon.nodes, {
+    color: color.value,
+    size: size.value,
+    strokeWidth: strokeWidth.value,
+  })
+})
+
+const codeScroll = ref<HTMLElement | null>(null)
+
+type PreviewAction = 'copy' | 'beautify' | 'download' | 'upload'
+
+const DEFAULT_ACTION: PreviewAction = 'copy'
+
+/**
+ * One pill is long at a time: hovering or focusing a pill expands it and
+ * folds the others back into 36px circles; leaving the row returns to Copy.
+ * The switch is instant — no width animation to interrupt.
+ */
+const expandedAction = ref<PreviewAction>(DEFAULT_ACTION)
+
+/**
+ * Once the file picker opens the pointer belongs to the OS dialog, so Upload
+ * drops back to its circle straight away and only re-expands after the
+ * pointer has genuinely left the row and come back.
+ */
+const uploadPickerOpen = ref(false)
+const expandAction = (action: PreviewAction): void => {
+  if (action === 'upload' && uploadPickerOpen.value) return
+
+  expandedAction.value = action
+}
+const releaseUpload = (): void => {
+  uploadPickerOpen.value = false
+}
+const collapseActions = (): void => {
+  expandedAction.value = DEFAULT_ACTION
+}
+
+const fileInput = ref<HTMLInputElement | null>(null)
+
+/** Uploads are preview-only: the parsed shapes join the library as custom icons. */
+const triggerUpload = () => fileInput.value?.click()
+
+const openUpload = (): void => {
+  // The picker takes the pointer hostage: fold the pill back to its circle
+  // right away instead of leaving it stuck in the hover state.
+  expandedAction.value = DEFAULT_ACTION
+  uploadPickerOpen.value = true
+  triggerUpload()
+}
+
+/** Reserved for the upcoming AI pass: the icon gets retraced and swapped. */
+const beautifyIcon = (): void => {
+  if (!selectedIcon.value) return
+}
+
+const readNodes = (root: Element): IconNode =>
+  Array.from(root.children).flatMap((child) => {
+    const attributes = Object.fromEntries(
+      Array.from(child.attributes).map((attribute) => [attribute.name, attribute.value]),
+    )
+
+    // Drop the size decorations so the icon keeps the shared 24px viewBox.
+    delete attributes.width
+    delete attributes.height
+
+    const tag = child.tagName.toLowerCase()
+    return tag ? [[tag, attributes] as IconNode[number]] : []
+  })
+
+const onFileChange = async (event: Event) => {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+
+  try {
+    const document_ = new DOMParser().parseFromString(await file.text(), 'image/svg+xml')
+    const root = document_.documentElement
+    if (!root || root.tagName.toLowerCase() !== 'svg') return
+
+    const nodes = readNodes(root)
+    if (!nodes.length) return
+
+    const name = file.name.replace(/\.svg$/i, '').trim() || 'Uploaded icon'
+    library.addCustomIcon({ name, nodes, aliases: [], searchText: name.toLowerCase() })
+  } catch {
+    // A malformed file leaves the current selection untouched.
+  }
+}
 
 // Two flags on purpose: `nameCopied` drives the icon, `nameCopyPinned` keeps the
 // button visible. The icon only flips back after the fade-out has finished, so
@@ -108,58 +207,116 @@ onBeforeUnmount(() => {
           :title="nameCopied ? 'Copied' : 'Copy name'"
           @click="copyName"
         >
-          <UiIcon :name="nameCopied ? 'Check' : 'Copy'" :size="14" :stroke-width="2" />
+          <UiIcon :name="nameCopied ? 'Check' : 'Copy'" :size="16" :stroke-width="2" />
         </button>
       </div>
       <div class="preview-tag">{{ selectedCategoryLabel }}</div>
     </div>
 
-    <div class="preview-actions">
+    <div
+      class="preview-actions"
+      @pointerleave="collapseActions"
+      @focusout="collapseActions"
+    >
       <button
         type="button"
-        class="action-button is-primary"
+        class="action-button"
+        :class="{ 'is-expanded': expandedAction === 'copy' }"
         :disabled="!selectedIcon"
         :title="copied ? 'Copied' : 'Copy SVG'"
         aria-label="Copy SVG"
+        @pointerenter="expandAction('copy')"
+        @focus="expandAction('copy')"
         @click="copy"
       >
-        <UiIcon :name="copied ? 'Check' : 'Copy'" :size="14" :stroke-width="2" />
-        <span>{{ copied ? 'Copied' : 'Copy' }}</span>
+        <UiIcon :name="copied ? 'Check' : 'Copy'" :size="16" :stroke-width="2" />
+        <span class="action-label">{{ copied ? 'Copied' : 'Copy' }}</span>
       </button>
 
       <button
         type="button"
         class="action-button"
+        :class="{ 'is-expanded': expandedAction === 'beautify' }"
+        :disabled="!selectedIcon"
+        title="Beautify with AI"
+        aria-label="Beautify with AI"
+        @pointerenter="expandAction('beautify')"
+        @focus="expandAction('beautify')"
+        @click="beautifyIcon"
+      >
+        <UiIcon name="Sparkles" :size="16" :stroke-width="2" />
+        <span class="action-label">Beautify</span>
+      </button>
+
+      <button
+        type="button"
+        class="action-button"
+        :class="{ 'is-expanded': expandedAction === 'download' }"
         :disabled="!selectedIcon"
         title="Download SVG"
         aria-label="Download SVG"
+        @pointerenter="expandAction('download')"
+        @focus="expandAction('download')"
         @click="download"
       >
-        <UiIcon name="Download" :size="14" :stroke-width="2" />
-        <span>Download</span>
+        <UiIcon name="Download" :size="16" :stroke-width="2" />
+        <span class="action-label">Download</span>
+      </button>
+
+      <button
+        type="button"
+        class="action-button"
+        :class="{ 'is-expanded': expandedAction === 'upload' }"
+        title="Upload an SVG"
+        aria-label="Upload an SVG"
+        @pointerenter="expandAction('upload')"
+        @pointerleave="releaseUpload"
+        @focus="expandAction('upload')"
+        @click="openUpload"
+      >
+        <UiIcon name="Upload" :size="16" :stroke-width="2" />
+        <span class="action-label">Upload</span>
       </button>
     </div>
+
+    <div class="code-panel">
+      <pre ref="codeScroll" class="code-scroll scroll-viewport"><code>{{ svgCode }}</code></pre>
+      <OverlayScrollbar :target="codeScroll" />
+    </div>
+
+    <input
+      ref="fileInput"
+      class="sr-only"
+      type="file"
+      accept="image/svg+xml,.svg"
+      tabindex="-1"
+      @change="onFileChange"
+    />
   </section>
 </template>
 
 <style scoped>
 .preview {
   display: flex;
-  flex: 0 0 auto;
+  /* Fills the column; the square frame inside keeps its own height. */
+  flex: 1 1 auto;
   flex-direction: column;
+  min-height: 0;
   gap: 0;
 }
 
 .preview-grid {
   position: relative;
   display: grid;
+  /* Square, never squashed by a short window. */
+  flex: 0 0 auto;
   box-sizing: border-box;
   width: 100%;
   aspect-ratio: 1;
   place-items: center;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 12px;
   background: transparent;
 }
 
@@ -254,18 +411,21 @@ onBeforeUnmount(() => {
 }
 
 .preview-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+  display: flex;
+  align-items: center;
   gap: 8px;
 }
 
+/* One pill stays long; the rest fold into 36px circles.
+   256 - 3 × 36 circles - 3 × 8 gaps = 124 for the expanded pill. */
 .action-button {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: center;
+  width: 36px;
   height: 36px;
-  padding: 0 12px;
-  gap: 8px;
+  padding: 0;
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--paper-card);
@@ -277,24 +437,28 @@ onBeforeUnmount(() => {
   letter-spacing: 0.01em;
   /* 36px slot so the 14px label sits dead centre inside the pill. */
   line-height: 36px;
+  white-space: nowrap;
+  /* Geometry is not animated: the pill just changes shape on hover. */
   transition:
-    background-color 150ms ease,
-    border-color 150ms ease,
-    color 150ms ease,
-    opacity 150ms ease;
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease,
+    opacity 120ms ease;
 }
 
-.action-button:hover:not(:disabled) {
-  border-color: var(--ink);
-}
+/* No border highlight on hover: expanding into the accent pill is the
+   feedback, so the idle circles keep their hairline. */
 
-.action-button.is-primary {
+/* The long pill is the focal one, so the accent travels with it. */
+.action-button.is-expanded {
+  width: calc(100% - 132px);
+  padding: 0 12px;
   border-color: var(--accent);
   background: var(--accent);
   color: var(--cream);
 }
 
-.action-button.is-primary:hover:not(:disabled) {
+.action-button.is-expanded:hover:not(:disabled) {
   border-color: #ef4a25;
   background: #ef4a25;
 }
@@ -302,5 +466,47 @@ onBeforeUnmount(() => {
 .action-button:disabled {
   cursor: default;
   opacity: 0.35;
+}
+
+/* Only the long pill carries a label; circles are icon-only. */
+.action-label {
+  display: none;
+  margin-left: 4px;
+}
+
+.is-expanded .action-label {
+  display: inline;
+}
+
+/* Code preview: takes the rest of the column, scrolls on its own. */
+.code-panel {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 256px;
+  margin-top: 24px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.code-scroll {
+  height: 100%;
+  margin: 0;
+  /* 10px sideways (12 elsewhere) buys the 2px the longest code line needs. */
+  padding: 12px 10px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.code-scroll code {
+  display: block;
+  color: var(--muted);
+  /* Code reads in a monospace stack: VSCode's Windows default (Consolas),
+     macOS default (SF Mono / Menlo) and Microsoft's Cascadia. */
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 </style>

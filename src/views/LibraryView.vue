@@ -3,12 +3,11 @@ import { computed, nextTick, onBeforeUnmount, onMounted, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import IconTile from '@/components/IconTile.vue'
 import UiIcon from '@/components/UiIcon.vue'
+import { useLibraryScroll } from '@/composables/scrollTarget'
 import { useLibraryStore } from '@/stores/library'
 import { useSettingsStore } from '@/stores/settings'
 
-/** Where a section top parks, measured from the viewport top. */
-const ANCHOR_OFFSET = 64
-
+const getLibraryScroll = useLibraryScroll()
 const library = useLibraryStore()
 const settings = useSettingsStore()
 const {
@@ -36,6 +35,7 @@ const flatMode = computed(
 const groupedMode = computed(() => !hasQuery.value && !flatMode.value)
 
 let frame = 0
+let scroller: HTMLElement | null = null
 
 /** Keeps the sidebar anchors in sync with the scrolling library. */
 const syncActiveAnchor = () => {
@@ -43,21 +43,26 @@ const syncActiveAnchor = () => {
   // Let a programmatic jump finish before the spy takes over again.
   if (performance.now() - jumpAt.value < 250) return
 
+  const viewport = getLibraryScroll()
+  if (!viewport) return
+
   const targets = Array.from(
-    document.querySelectorAll<HTMLElement>('[data-anchor]'),
+    viewport.querySelectorAll<HTMLElement>('[data-anchor]'),
   )
   if (!targets.length) return
 
+  // The section that crossed the viewport's own top edge is the active one.
+  const edge = viewport.getBoundingClientRect().top
+
   let current = targets[0]?.dataset.anchor ?? 'all'
   for (const target of targets) {
-    if (target.getBoundingClientRect().top > ANCHOR_OFFSET) break
+    if (target.getBoundingClientRect().top > edge) break
     current = target.dataset.anchor ?? current
   }
 
-  // Land on the last section once the page bottoms out.
+  // Land on the last section once the region bottoms out.
   const atBottom =
-    window.innerHeight + window.scrollY >=
-    document.documentElement.scrollHeight - 2
+    viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - 2
   if (atBottom) {
     current = targets[targets.length - 1]?.dataset.anchor ?? current
   }
@@ -75,19 +80,31 @@ const onScroll = () => {
   })
 }
 
-onMounted(() => {
-  window.addEventListener('scroll', onScroll, { passive: true })
+/** The library scrolls itself now, so the spy binds to that element. */
+const bindScroller = () => {
+  const next = getLibraryScroll()
+  if (next === scroller) return
+
+  scroller?.removeEventListener('scroll', onScroll)
+  scroller = next
+  scroller?.addEventListener('scroll', onScroll, { passive: true })
+  syncActiveAnchor()
+}
+
+onMounted(async () => {
+  await nextTick()
+  bindScroller()
   window.addEventListener('resize', onScroll)
-  requestAnimationFrame(syncActiveAnchor)
 })
 
 watch([hasQuery, flatMode], async () => {
   await nextTick()
+  bindScroller()
   syncActiveAnchor()
 })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('scroll', onScroll)
+  scroller?.removeEventListener('scroll', onScroll)
   window.removeEventListener('resize', onScroll)
   if (frame) cancelAnimationFrame(frame)
 })

@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import ColorPicker from '@/components/ColorPicker.vue'
+import OverlayScrollbar from '@/components/OverlayScrollbar.vue'
 import UiIcon from '@/components/UiIcon.vue'
+import { useLibraryScroll } from '@/composables/scrollTarget'
 import {
   PRESET_COLORS,
   SIZE_MAX,
@@ -21,6 +23,7 @@ const numberFormat = new Intl.NumberFormat('en-US')
 
 const library = useLibraryStore()
 const settings = useSettingsStore()
+const getLibraryScroll = useLibraryScroll()
 const {
   categories,
   activeAnchor,
@@ -36,6 +39,53 @@ const {
 } = storeToRefs(settings)
 
 const anchorItems = computed(() => categories.value)
+
+type IconSource = 'lucide' | 'custom'
+
+/**
+ * Source menu in the Categories head. The two entries split the catalogue into
+ * the shipped Lucide set and user-imported icons; only the menu itself is wired
+ * here, the filter lands when custom icons exist.
+ */
+const sourceOptions: { id: IconSource; label: string }[] = [
+  { id: 'lucide', label: 'Lucide' },
+  { id: 'custom', label: 'Custom' },
+]
+
+const iconSource = ref<IconSource>('lucide')
+const sourceMenuOpen = ref(false)
+const sourceWrap = ref<HTMLElement | null>(null)
+
+const sourceLabel = computed(
+  () => sourceOptions.find((option) => option.id === iconSource.value)?.label ?? 'Lucide',
+)
+
+const toggleSourceMenu = () => {
+  sourceMenuOpen.value = !sourceMenuOpen.value
+}
+
+const selectSource = (id: IconSource) => {
+  iconSource.value = id
+  sourceMenuOpen.value = false
+}
+
+const closeSourceMenu = () => {
+  sourceMenuOpen.value = false
+}
+
+const onSourcePointerDown = (event: PointerEvent) => {
+  if (sourceWrap.value?.contains(event.target as Node)) return
+  sourceMenuOpen.value = false
+}
+
+watch(sourceMenuOpen, (open) => {
+  if (open) document.addEventListener('pointerdown', onSourcePointerDown)
+  else document.removeEventListener('pointerdown', onSourcePointerDown)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onSourcePointerDown)
+})
 
 
 
@@ -99,15 +149,24 @@ const jumpTo = async (id: CategoryId) => {
   // before measuring the target section.
   await nextTick()
 
+  const viewport = getLibraryScroll()
+
   if (id === 'all') {
-    window.scrollTo({ top: 0 })
+    viewport?.scrollTo({ top: 0 })
     sidebar.value?.scrollTo({ top: 0 })
     return
   }
 
-  document
-    .getElementById(`icon-section-${id}`)
-    ?.scrollIntoView({ block: 'start' })
+  const target = document.getElementById(`icon-section-${id}`)
+  if (!viewport || !target) return
+
+  // Park the section at the top of its own scroll region, not the page.
+  const top =
+    target.getBoundingClientRect().top -
+    viewport.getBoundingClientRect().top +
+    viewport.scrollTop
+
+  viewport.scrollTo({ top })
 }
 
 const setSizeFromRange = (event: Event) => {
@@ -120,7 +179,8 @@ const setStrokeFromRange = (event: Event) => {
 </script>
 
 <template>
-  <aside ref="sidebar" class="left-sidebar" aria-label="Appearance and categories">
+  <aside class="left-sidebar" aria-label="Appearance and categories">
+    <div ref="sidebar" class="left-sidebar__scroll scroll-viewport">
     <section class="control">
       <div class="control-head">
         <span class="control-label">Color</span>
@@ -241,6 +301,46 @@ const setStrokeFromRange = (event: Event) => {
     <section class="anchors">
       <div class="control-head">
         <span class="control-label">Categories</span>
+
+        <div ref="sourceWrap" class="source" @keydown.escape="closeSourceMenu">
+          <button
+            type="button"
+            class="source-trigger"
+            :class="{ 'is-open': sourceMenuOpen }"
+            aria-haspopup="listbox"
+            :aria-expanded="sourceMenuOpen"
+            :title="`Icon source: ${sourceLabel}`"
+            @click="toggleSourceMenu"
+          >
+            <span class="source-label">{{ sourceLabel }}</span>
+            <UiIcon
+              name="ChevronDown"
+              :size="16"
+              :stroke-width="2"
+              class="source-caret"
+            />
+          </button>
+
+          <div
+            v-if="sourceMenuOpen"
+            class="source-menu"
+            role="listbox"
+            aria-label="Icon source"
+          >
+            <button
+              v-for="option in sourceOptions"
+              :key="option.id"
+              type="button"
+              role="option"
+              class="source-option"
+              :class="{ 'is-active': option.id === iconSource }"
+              :aria-selected="option.id === iconSource"
+              @click="selectSource(option.id)"
+            >
+              {{ option.label }}
+            </button>
+          </div>
+        </div>
       </div>
 
       <nav class="anchor-list" aria-label="Categories">
@@ -262,29 +362,35 @@ const setStrokeFromRange = (event: Event) => {
       </nav>
     </section>
 
+    </div>
+
+    <OverlayScrollbar :target="sidebar" />
   </aside>
 </template>
 
 <style scoped>
+/* The column is a pinned frame; only its inner viewport scrolls, so the
+   overlay thumb can sit on the column's own right edge. */
 .left-sidebar {
-  position: sticky;
-  top: 64px;
+  position: relative;
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 64px);
+  height: 100%;
+  overflow: hidden;
+}
+
+.left-sidebar__scroll {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  gap: 24px;
   /* No bottom padding: the last category label carries its own 24px, so the
      list scrolls all the way to the viewport edge and only the final row
      rests 24px above it. */
-  padding: 24px 0 0;
-  gap: 24px;
-  /* One scroller for the whole column: nothing inside scrolls on its own. */
+  padding: 24px var(--workspace-gutter) 0 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: none;
-}
-
-.left-sidebar::-webkit-scrollbar {
-  display: none;
 }
 
 .control {
@@ -321,6 +427,86 @@ const setStrokeFromRange = (event: Event) => {
   font-size: var(--text-small);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0;
+}
+
+/* Source selector: the trigger shares the 20px Categories baseline; the menu
+   drops from it with a 12px inset, 12px radius and flush 32px rows. */
+.source {
+  position: relative;
+  display: flex;
+}
+
+.source-trigger {
+  display: flex;
+  align-items: center;
+  height: 20px;
+  padding: 0;
+  gap: 2px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-family: var(--font-ui);
+  font-size: var(--text-small);
+  font-weight: 400;
+  letter-spacing: 0.005em;
+  transition: color 150ms ease;
+}
+
+.source-trigger:hover,
+.source-trigger.is-open {
+  color: var(--ink);
+}
+
+.source-caret {
+  display: block;
+  transition: transform 160ms ease;
+}
+
+.source-trigger.is-open .source-caret {
+  transform: rotate(180deg);
+}
+
+.source-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  min-width: 148px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--paper-card);
+  box-shadow: 0 10px 24px rgba(27, 26, 22, 0.08);
+}
+
+.source-option {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-family: var(--font-ui);
+  font-size: var(--text-small);
+  font-weight: 400;
+  letter-spacing: 0;
+  text-align: left;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.source-option:hover {
+  background: var(--hover-fill);
+  color: var(--ink);
+}
+
+.source-option.is-active {
+  color: var(--accent);
 }
 
 .color-grid {
@@ -549,4 +735,6 @@ const setStrokeFromRange = (event: Event) => {
 }
 
 </style>
+
+
 

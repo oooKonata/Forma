@@ -146,27 +146,4 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
   color: var(--muted);
   text-align: center;
 }
-
-@media (max-width: 1180px) {
-  .editor-shell {
-    grid-template-columns: 208px minmax(0, 1fr);
-  }
-
-  .column-right {
-    grid-column: 1 / -1;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: start;
-  }
-}
-
-@media (max-width: 900px) {
-  .editor-shell {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .column-right {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
 </style>

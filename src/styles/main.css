@@ -8,14 +8,18 @@
   --line-strong: #cbc5b8;
   --accent: #ff5a36;
   --cream: #f8f5ed;
+  /* Hover label follows Lucide: neutral black plate, pure white label. */
+  --tooltip-bg: #0a0a0a;
+  --tooltip-ink: #ffffff;
   --hover-fill: rgba(27, 26, 22, 0.045);
   --font-ui:
-    'Inter Variable', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif,
-    'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol',
-    'Noto Color Emoji';
+    'Inter Variable', 'Inter var experimental', 'Inter var', Inter,
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu,
+    Cantarell, 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
   --font-serif: 'Instrument Serif', Georgia, serif;
-  --font-mono: 'SFMono-Regular', ui-monospace, 'Cascadia Mono', Menlo,
-    monospace;
+  --font-mono: ui-monospace, 'SF Mono', 'SFMono-Regular', Menlo, Monaco,
+    'Cascadia Mono', Consolas, 'Liberation Mono', 'Noto Sans Mono',
+    'DejaVu Sans Mono', 'Roboto Mono', 'Courier New', monospace;
   /* Type scale: even sizes only, 10px is the floor. */
   --text-caption: 10px;
   --text-small: 12px;
@@ -27,12 +31,15 @@
   /* Fixed icon card; the glyph inside never resizes the card. */
   --card-size: 56px;
   --workspace-gap: 32px;
-  /* Filter column to grid: a 24px band carrying the rule, then the other half. */
+  /* Filter column to grid: a 24px band carrying the rule, then the other half.
+     Each column now owns its half as inner padding so the scroll thumb can sit
+     4px off the divider instead of on top of the content. */
+  --workspace-gutter: 24px;
   --workspace-divider: 48px;
   --workspace-padding: 24px;
   --workspace-min: 1024px;
   /* 12 cards × 56px + 11 gaps × 8px = 760 library, the fixed centre column. */
-  --library-width: 760px;
+  --library-width: 808px;   /* 版心 1416 减去两列 280 与两侧 24 内边距后的中栏定宽 */
   /* 760 library + 256 + 256 sidebars + 2 × 48 divider bands + 2 × 24 padding. */
   --workspace-max: 1416px;
   color-scheme: light;
@@ -46,7 +53,7 @@ html {
   min-width: var(--workspace-min);
   min-height: 100%;
   background: var(--paper);
-  /* Overlay scrollbar is drawn in App.vue; the native one takes no width. */
+  /* The app frame is fixed height; scroll regions draw OverlayScrollbar. */
   scrollbar-width: none;
   -webkit-text-size-adjust: 100%;
 }
@@ -127,3 +134,13 @@ label:focus-within {
 
 
 
+
+
+/* Scroll regions drawn by OverlayScrollbar: the native bar never shows. */
+.scroll-viewport {
+  scrollbar-width: none;
+}
+
+.scroll-viewport::-webkit-scrollbar {
+  display: none;
+}

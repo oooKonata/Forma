@@ -1,28 +1,38 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import IconPreviewPanel from '@/components/IconPreviewPanel.vue'
+import OverlayScrollbar from '@/components/OverlayScrollbar.vue'
+
+const viewport = ref<HTMLElement | null>(null)
 </script>
 
 <template>
   <aside class="right-sidebar" aria-label="Selected icon preview">
-    <IconPreviewPanel />
+    <div ref="viewport" class="right-sidebar__scroll scroll-viewport">
+      <IconPreviewPanel />
+    </div>
+    <OverlayScrollbar :target="viewport" />
   </aside>
 </template>
 
 <style scoped>
-/* Mirrors .left-sidebar: same width, padding, sticky offset and scroll model. */
+/* Mirrors .left-sidebar: a pinned frame whose inner viewport carries the
+   overlay thumb. Nothing here scrolls unless the column runs out of room. */
 .right-sidebar {
-  position: sticky;
-  top: 64px;
+  position: relative;
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 64px);
-  padding: 24px 0;
-  gap: 24px;
-  overflow-y: auto;
-  scrollbar-width: none;
+  height: 100%;
+  overflow: hidden;
 }
 
-.right-sidebar::-webkit-scrollbar {
-  display: none;
+.right-sidebar__scroll {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding: 24px 0 24px var(--workspace-gutter);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 </style>

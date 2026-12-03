@@ -15,6 +15,8 @@ const CATEGORY_MEMBERSHIP = new Map(
 
 export const useLibraryStore = defineStore('library', () => {
   const query = ref('')
+  /** Icons imported through the preview panel's Upload button. */
+  const customIcons = ref<LibraryIcon[]>([])
   const activeAnchor = ref<CategoryId>('all')
   const jumpAt = ref(0)
   const selectedName = ref<string | null>(
@@ -44,20 +46,20 @@ export const useLibraryStore = defineStore('library', () => {
 
   const hasQuery = computed(() => query.value.trim().length > 0)
 
-  const allIcons = computed(() => ICON_LIBRARY)
+  const allIcons = computed<LibraryIcon[]>(() => [...customIcons.value, ...ICON_LIBRARY])
 
   const searchResults = computed(() =>
-    hasQuery.value ? searchIcons(ICON_LIBRARY, query.value) : [],
+    hasQuery.value ? searchIcons(allIcons.value, query.value) : [],
   )
 
   const resultCount = computed(() =>
-    hasQuery.value ? searchResults.value.length : ICON_LIBRARY.length,
+    hasQuery.value ? searchResults.value.length : allIcons.value.length,
   )
 
   const selectedIcon = computed<LibraryIcon | null>(() => {
     if (!selectedName.value) return null
     return (
-      ICON_LIBRARY.find((icon) => icon.name === selectedName.value) ??
+      allIcons.value.find((icon) => icon.name === selectedName.value) ??
       null
     )
   })
@@ -83,6 +85,12 @@ export const useLibraryStore = defineStore('library', () => {
     selectedName.value = name
   }
 
+  /** Adds an uploaded icon and selects it so the preview shows it at once. */
+  const addCustomIcon = (icon: LibraryIcon) => {
+    customIcons.value = [icon, ...customIcons.value]
+    selectedName.value = icon.name
+  }
+
   const resetFilters = () => {
     query.value = ''
     activeAnchor.value = 'all'
@@ -96,7 +104,7 @@ export const useLibraryStore = defineStore('library', () => {
       return
     }
 
-    if (!ICON_LIBRARY.some((icon) => icon.name === selectedName.value)) {
+    if (!allIcons.value.some((icon) => icon.name === selectedName.value)) {
       selectedName.value = ICON_LIBRARY[0]?.name ?? null
     }
   })
@@ -107,6 +115,7 @@ export const useLibraryStore = defineStore('library', () => {
     jumpAt,
     selectedName,
     selectedIcon,
+    customIcons,
     categories,
     sections,
     allIcons,
@@ -118,6 +127,7 @@ export const useLibraryStore = defineStore('library', () => {
     setAnchor,
     markJump,
     selectIcon,
+    addCustomIcon,
     resetFilters,
   }
 })
