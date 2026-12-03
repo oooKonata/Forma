@@ -203,11 +203,9 @@ onBeforeUnmount(() => {
 
 .icon-grid {
   display: grid;
-  grid-template-columns: repeat(
-    auto-fill,
-    minmax(calc(var(--icon-size, 24px) + 34px), 1fr)
-  );
-  gap: 12px;
+  /* Fixed cards: the glyph size never changes the card or the column count. */
+  grid-template-columns: repeat(12, var(--card-size, 56px));
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -239,3 +237,4 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 </style>
+

@@ -24,10 +24,17 @@
   --text-heading: 20px;
   /* Layout: sidebars are sized by the 6-column colour grid (6 × 36px + 5 × 8px). */
   --sidebar-width: 256px;
+  /* Fixed icon card; the glyph inside never resizes the card. */
+  --card-size: 56px;
   --workspace-gap: 32px;
+  /* Filter column to grid: a 24px band carrying the rule, then the other half. */
+  --workspace-divider: 48px;
   --workspace-padding: 24px;
   --workspace-min: 1024px;
-  --workspace-max: 1680px;
+  /* 12 cards × 56px + 11 gaps × 8px = 760 library, the fixed centre column. */
+  --library-width: 760px;
+  /* 760 library + 256 + 256 sidebars + 2 × 48 divider bands + 2 × 24 padding. */
+  --workspace-max: 1416px;
   color-scheme: light;
 }
 
@@ -52,7 +59,6 @@ body {
   margin: 0;
   min-width: var(--workspace-min);
   min-height: 100vh;
-  overflow-x: hidden;
   background:
     radial-gradient(
       1200px 620px at 14% -8%,
@@ -118,3 +124,6 @@ label:focus-within {
     transition-duration: 0.01ms !important;
   }
 }
+
+
+

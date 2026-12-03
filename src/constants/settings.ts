@@ -3,7 +3,7 @@ import type { IconSettings } from '@/types/settings'
 export const SETTINGS_STORAGE_KEY = 'forma.settings.v2'
 
 export const SIZE_MIN = 16
-export const SIZE_MAX = 72
+export const SIZE_MAX = 48
 export const SIZE_STEP = 4
 
 export const STROKE_MIN = 0.5

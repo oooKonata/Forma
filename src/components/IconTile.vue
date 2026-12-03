@@ -4,7 +4,6 @@ import { storeToRefs } from 'pinia'
 import IconGlyph from '@/components/IconGlyph.vue'
 import { hideIconTooltip, showIconTooltip } from '@/composables/iconTooltip'
 import { useLibraryStore } from '@/stores/library'
-import { useSettingsStore } from '@/stores/settings'
 import type { LibraryIcon } from '@/types/icon'
 
 const props = defineProps<{
@@ -13,9 +12,7 @@ const props = defineProps<{
 }>()
 
 const library = useLibraryStore()
-const settings = useSettingsStore()
 const { selectedName } = storeToRefs(library)
-const { color, size, strokeWidth } = storeToRefs(settings)
 
 const isSelected = computed(
   () => selectedName.value === props.icon.name,
@@ -58,12 +55,7 @@ const onFocus = (event: FocusEvent) => {
       @focus="onFocus"
       @blur="hideIconTooltip"
     >
-      <IconGlyph
-        :nodes="icon.nodes"
-        :size="size"
-        :color="color"
-        :stroke-width="strokeWidth"
-      />
+      <IconGlyph :nodes="icon.nodes" />
     </button>
   </li>
 </template>
@@ -73,6 +65,10 @@ const onFocus = (event: FocusEvent) => {
   position: relative;
   min-width: 0;
   aspect-ratio: 1;
+  /* Off-screen tiles skip rendering: dragging Size then only repaints the
+     visible rows instead of invalidating all 2,168 glyphs. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
   animation: tile-in 420ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
 }
 
@@ -85,7 +81,7 @@ const onFocus = (event: FocusEvent) => {
   display: grid;
   width: 100%;
   height: 100%;
-  padding: 16px;
+  padding: 0;
   place-items: center;
   border: 1px solid var(--paper-card);
   border-radius: 8px;
@@ -103,7 +99,7 @@ const onFocus = (event: FocusEvent) => {
 }
 
 .tile.is-selected {
-  border-color: var(--ink);
+  border-color: var(--accent);
 }
 
 .tile:focus-visible {
@@ -111,9 +107,17 @@ const onFocus = (event: FocusEvent) => {
   outline-offset: 3px;
 }
 
+/* The card is fixed; the glyph is painted entirely from the grid's CSS
+   variables, so dragging Size/Stroke recolours pixels instead of re-rendering
+   thousands of components. */
 .tile :deep(svg) {
   display: block;
+  width: var(--icon-size, 24px);
+  height: var(--icon-size, 24px);
+  flex: none;
   overflow: visible;
+  stroke: var(--icon-color, currentColor);
+  stroke-width: var(--icon-stroke, 2);
 }
 
 @keyframes tile-in {

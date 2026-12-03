@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import ColorPicker from '@/components/ColorPicker.vue'
-import IconGlyph from '@/components/IconGlyph.vue'
 import UiIcon from '@/components/UiIcon.vue'
 import {
   PRESET_COLORS,
@@ -13,15 +12,10 @@ import {
   STROKE_MIN,
   STROKE_STEP,
 } from '@/constants/settings'
-import { useIconActions } from '@/composables/useIconActions'
 import type { CategoryId } from '@/data/icon-categories'
-import { ICON_CATEGORIES, getIconCategory } from '@/data/icon-categories'
 import { useLibraryStore } from '@/stores/library'
 import { useSettingsStore } from '@/stores/settings'
-import { writeClipboard } from '@/utils/clipboard'
 import { contrastOn } from '@/utils/color'
-
-const PREVIEW_SIZE = 96
 
 const numberFormat = new Intl.NumberFormat('en-US')
 
@@ -30,7 +24,6 @@ const settings = useSettingsStore()
 const {
   categories,
   activeAnchor,
-  selectedIcon,
   hasQuery,
 } = storeToRefs(library)
 const {
@@ -41,65 +34,10 @@ const {
   sizeProgress,
   strokeProgress,
 } = storeToRefs(settings)
-const { copied, copy, download } = useIconActions(selectedIcon)
 
 const anchorItems = computed(() => categories.value)
 
-/** Placeholder tag line until icons carry their own tags. */
-const selectedCategoryLabel = computed(() => {
-  const icon = selectedIcon.value
-  if (!icon) return ''
 
-  const id = getIconCategory(icon.name)
-  return ICON_CATEGORIES.find((item) => item.id === id)?.label ?? ''
-})
-
-// Two flags on purpose: `nameCopied` drives the icon, `nameCopyPinned` keeps the
-// button visible. The icon only flips back after the fade-out has finished, so
-// the check mark never flashes back into a copy icon while still on screen.
-const nameCopied = ref(false)
-const nameCopyPinned = ref(false)
-let nameCopyFadeTimer: number | undefined
-let nameCopyIconTimer: number | undefined
-
-const clearNameTimers = () => {
-  window.clearTimeout(nameCopyFadeTimer)
-  window.clearTimeout(nameCopyIconTimer)
-}
-
-const copyName = async () => {
-  const name = selectedIcon.value?.name
-  if (!name) return
-
-  try {
-    await writeClipboard(name)
-    clearNameTimers()
-    nameCopied.value = true
-    nameCopyPinned.value = true
-
-    nameCopyFadeTimer = window.setTimeout(() => {
-      nameCopyPinned.value = false
-      // 140ms opacity transition finishes before the icon changes back.
-      nameCopyIconTimer = window.setTimeout(() => {
-        nameCopied.value = false
-      }, 200)
-    }, 1400)
-  } catch {
-    clearNameTimers()
-    nameCopied.value = false
-    nameCopyPinned.value = false
-  }
-}
-
-watch(selectedIcon, () => {
-  clearNameTimers()
-  nameCopied.value = false
-  nameCopyPinned.value = false
-})
-
-onBeforeUnmount(() => {
-  clearNameTimers()
-})
 
 const sizeStyle = computed<Record<string, string>>(() => ({
   '--progress': `${sizeProgress.value}%`,
@@ -112,24 +50,25 @@ const strokeStyle = computed<Record<string, string>>(() => ({
 const strokeLabel = computed(() => `${Number(strokeWidth.value.toFixed(2))}px`)
 
 const colorGrid = ref<HTMLElement | null>(null)
-const anchorList = ref<HTMLElement | null>(null)
+const sidebar = ref<HTMLElement | null>(null)
 const pickerOpen = ref(false)
 
-/** Reveal the active anchor inside its own scroller, without moving the page. */
+/** Reveal the active anchor inside the column, without moving the page. */
 watch(activeAnchor, async (id) => {
   await nextTick()
 
-  const list = anchorList.value
-  const item = list?.querySelector<HTMLElement>(`[data-anchor-id="${id}"]`)
-  if (!list || !item) return
+  const column = sidebar.value
+  const item = column?.querySelector<HTMLElement>(`[data-anchor-id="${id}"]`)
+  if (!column || !item) return
 
-  const listBox = list.getBoundingClientRect()
+  const box = column.getBoundingClientRect()
   const itemBox = item.getBoundingClientRect()
+  const margin = 8
 
-  if (itemBox.top < listBox.top) {
-    list.scrollTop -= listBox.top - itemBox.top
-  } else if (itemBox.bottom > listBox.bottom) {
-    list.scrollTop += itemBox.bottom - listBox.bottom
+  if (itemBox.top < box.top + margin) {
+    column.scrollTop -= box.top + margin - itemBox.top
+  } else if (itemBox.bottom > box.bottom - margin) {
+    column.scrollTop += itemBox.bottom - (box.bottom - margin)
   }
 })
 
@@ -162,6 +101,7 @@ const jumpTo = async (id: CategoryId) => {
 
   if (id === 'all') {
     window.scrollTo({ top: 0 })
+    sidebar.value?.scrollTo({ top: 0 })
     return
   }
 
@@ -180,7 +120,7 @@ const setStrokeFromRange = (event: Event) => {
 </script>
 
 <template>
-  <aside class="left-sidebar" aria-label="Appearance and categories">
+  <aside ref="sidebar" class="left-sidebar" aria-label="Appearance and categories">
     <section class="control">
       <div class="control-head">
         <span class="control-label">Color</span>
@@ -303,7 +243,7 @@ const setStrokeFromRange = (event: Event) => {
         <span class="control-label">Categories</span>
       </div>
 
-      <nav ref="anchorList" class="anchor-list" aria-label="Categories">
+      <nav class="anchor-list" aria-label="Categories">
         <button
           v-for="item in anchorItems"
           :key="item.id"
@@ -322,93 +262,6 @@ const setStrokeFromRange = (event: Event) => {
       </nav>
     </section>
 
-    <section class="preview" aria-label="Selected icon">
-      <div class="preview-grid">
-        <svg
-          class="preview-lattice"
-          viewBox="0 0 24 24"
-          preserveAspectRatio="none"
-          aria-hidden="true"
-        >
-          <line
-            v-for="step in 23"
-            :key="`v-${step}`"
-            :x1="step"
-            y1="0"
-            :x2="step"
-            y2="24"
-          />
-          <line
-            v-for="step in 23"
-            :key="`h-${step}`"
-            x1="0"
-            :y1="step"
-            x2="24"
-            :y2="step"
-          />
-        </svg>
-
-        <IconGlyph
-          v-if="selectedIcon"
-          :nodes="selectedIcon.nodes"
-          :size="PREVIEW_SIZE"
-          :color="color"
-          :stroke-width="strokeWidth"
-        />
-      </div>
-
-      <div class="preview-meta">
-        <div class="preview-name-row">
-          <span class="preview-name">{{ selectedIcon?.name ?? '—' }}</span>
-          <button
-            v-if="selectedIcon"
-            type="button"
-            class="name-copy"
-            :class="{ 'is-copied': nameCopyPinned }"
-            :aria-label="nameCopied ? 'Name copied' : 'Copy icon name'"
-            :title="nameCopied ? 'Copied' : 'Copy name'"
-            @click="copyName"
-          >
-            <UiIcon
-              :name="nameCopied ? 'Check' : 'Copy'"
-              :size="14"
-              :stroke-width="2"
-            />
-          </button>
-        </div>
-        <div class="preview-tag">{{ selectedCategoryLabel }}</div>
-      </div>
-
-      <div class="preview-actions">
-        <button
-          type="button"
-          class="action-button is-primary"
-          :disabled="!selectedIcon"
-          :title="copied ? 'Copied' : 'Copy SVG'"
-          aria-label="Copy SVG"
-          @click="copy"
-        >
-          <UiIcon
-            :name="copied ? 'Check' : 'Copy'"
-            :size="14"
-            :stroke-width="2"
-          />
-          <span>{{ copied ? 'Copied' : 'Copy' }}</span>
-        </button>
-
-        <button
-          type="button"
-          class="action-button"
-          :disabled="!selectedIcon"
-          title="Download SVG"
-          aria-label="Download SVG"
-          @click="download"
-        >
-          <UiIcon name="Download" :size="14" :stroke-width="2" />
-          <span>Download</span>
-        </button>
-      </div>
-    </section>
   </aside>
 </template>
 
@@ -419,11 +272,14 @@ const setStrokeFromRange = (event: Event) => {
   display: flex;
   flex-direction: column;
   height: calc(100vh - 64px);
-  padding: 24px 0;
+  /* No bottom padding: the last category label carries its own 24px, so the
+     list scrolls all the way to the viewport edge and only the final row
+     rests 24px above it. */
+  padding: 24px 0 0;
   gap: 24px;
-  /* Normal heights fit without scrolling; when the viewport gets shorter the
-     whole column scrolls instead of shrinking the preview. */
+  /* One scroller for the whole column: nothing inside scrolls on its own. */
   overflow-y: auto;
+  overscroll-behavior: contain;
   scrollbar-width: none;
 }
 
@@ -431,8 +287,7 @@ const setStrokeFromRange = (event: Event) => {
   display: none;
 }
 
-.control,
-.preview {
+.control {
   display: flex;
   flex: 0 0 auto;
   flex-direction: column;
@@ -490,7 +345,7 @@ const setStrokeFromRange = (event: Event) => {
 .swatch::before {
   position: absolute;
   inset: 0;
-  border: 1.5px solid transparent;
+  border: 1px solid transparent;
   border-radius: inherit;
   content: '';
   pointer-events: none;
@@ -630,27 +485,16 @@ const setStrokeFromRange = (event: Event) => {
 
 .anchors {
   display: flex;
-  flex: 1 1 auto;
   flex-direction: column;
-  /* Header 20 + gap 8 + the list's six-row minimum: the section may never
-     shrink below this, so short viewports scroll the column instead. */
-  min-height: calc(28px + 6 * 32px + 5 * 2px);
   gap: 8px;
 }
 
 .anchor-list {
   display: flex;
-  flex: 1 1 auto;
   flex-direction: column;
-  /* Six 32px rows plus their 2px gaps stay visible no matter the height. */
-  min-height: calc(6 * 32px + 5 * 2px);
   gap: 2px;
-  overflow-y: auto;
-  scrollbar-width: none;
-}
-
-.anchor-list::-webkit-scrollbar {
-  display: none;
+  /* Trailing breath that belongs to the last label, not to the column. */
+  padding-bottom: 24px;
 }
 
 /* Fixed 32px rows, content centred; only hover insets the text by 4px. */
@@ -704,160 +548,5 @@ const setStrokeFromRange = (event: Event) => {
   font-variant-numeric: tabular-nums;
 }
 
-.preview {
-  gap: 0;
-}
-
-.preview-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 16px 0 20px;
-}
-
-.preview-name-row {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  height: 24px;
-  gap: 4px;
-  line-height: 24px;
-}
-
-.preview-name {
-  overflow: hidden;
-  min-width: 0;
-  color: var(--ink);
-  font-family: var(--font-ui);
-  font-size: var(--text-heading);
-  font-weight: 500;
-  letter-spacing: 0;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Name-only copy: revealed while hovering the name row. */
-.name-copy {
-  display: grid;
-  flex: 0 0 auto;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  place-items: center;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  opacity: 0;
-  transition:
-    opacity 140ms ease,
-    background-color 140ms ease,
-    color 140ms ease;
-}
-
-.preview-name-row:hover .name-copy,
-.name-copy:focus-visible,
-.name-copy.is-copied {
-  opacity: 1;
-}
-
-.name-copy:hover {
-  background: var(--hover-fill);
-  color: var(--ink);
-}
-
-.preview-tag {
-  color: var(--muted);
-  font-family: var(--font-ui);
-  font-size: var(--text-small);
-  letter-spacing: 0;
-  /* 16px slot for 12px text. */
-  line-height: 16px;
-}
-
-.preview-grid {
-  position: relative;
-  display: grid;
-  box-sizing: border-box;
-  width: 100%;
-  aspect-ratio: 1;
-  place-items: center;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: transparent;
-}
-
-/* 24 cells drawn between the frame: no line ever sits on the border. */
-.preview-lattice {
-  position: absolute;
-  inset: 0;
-  color: rgba(27, 26, 22, 0.08);
-  pointer-events: none;
-}
-
-.preview-lattice line {
-  stroke: currentColor;
-  stroke-width: 1;
-  vector-effect: non-scaling-stroke;
-}
-
-/* The icon glyph fills the frame; the lattice keeps its own inset. */
-.preview-grid > :deep(svg:not(.preview-lattice)) {
-  position: relative;
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.preview-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-
-.action-button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 36px;
-  padding: 0 12px;
-  gap: 8px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--paper-card);
-  color: var(--ink);
-  cursor: pointer;
-  font-family: var(--font-ui);
-  font-size: var(--text-body);
-  font-weight: 500;
-  letter-spacing: 0.01em;
-  /* 36px slot so the 14px label sits dead centre inside the pill. */
-  line-height: 36px;
-  transition:
-    background-color 150ms ease,
-    border-color 150ms ease,
-    color 150ms ease,
-    opacity 150ms ease;
-}
-
-.action-button:hover:not(:disabled) {
-  border-color: var(--ink);
-}
-
-.action-button.is-primary {
-  border-color: var(--ink);
-  background: var(--ink);
-  color: var(--cream);
-}
-
-.action-button.is-primary:hover:not(:disabled) {
-  background: #2a2924;
-}
-
-.action-button:disabled {
-  cursor: default;
-  opacity: 0.35;
-}
 </style>
+

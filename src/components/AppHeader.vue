@@ -1,14 +1,27 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { storeToRefs } from 'pinia'
+import { RouterLink, useRoute } from 'vue-router'
 import UiIcon from '@/components/UiIcon.vue'
 import { useLibraryStore } from '@/stores/library'
 
 const library = useLibraryStore()
 const { query } = storeToRefs(library)
+const route = useRoute()
 const searchInput = ref<HTMLInputElement | null>(null)
 
-const NAV_TABS = ['Icons', 'Guide', 'Resource', 'MCP', 'Fonts'] as const
+const NAV_TABS: { label: string; to?: string; name?: string }[] = [
+  { label: 'Icons', to: '/', name: 'library' },
+  { label: 'Guide', to: '/guide', name: 'guide' },
+  { label: 'Resource' },
+  { label: 'MCP' },
+  { label: 'Fonts' },
+]
+
+const isActive = (tab: { name?: string }): boolean =>
+  Boolean(tab.name) && route.name === tab.name
+
+const onLibrary = computed(() => route.name === 'library')
 
 const resetView = () => {
   library.resetFilters()
@@ -67,19 +80,30 @@ onBeforeUnmount(() =>
       </button>
 
       <nav class="nav-tabs" aria-label="Sections">
-        <button
-          v-for="tab in NAV_TABS"
-          :key="tab"
-          type="button"
-          class="nav-tab"
-          :class="{ 'is-active': tab === 'Icons' }"
-          :aria-current="tab === 'Icons' ? 'page' : undefined"
-        >
-          {{ tab }}
-        </button>
+        <template v-for="tab in NAV_TABS" :key="tab.label">
+          <RouterLink
+            v-if="tab.to"
+            :to="tab.to"
+            class="nav-tab"
+            :class="{ 'is-active': isActive(tab) }"
+            :aria-current="isActive(tab) ? 'page' : undefined"
+          >
+            {{ tab.label }}
+          </RouterLink>
+          <button
+            v-else
+            type="button"
+            class="nav-tab is-planned"
+            disabled
+            :title="`${tab.label} — coming soon`"
+          >
+            {{ tab.label }}
+          </button>
+        </template>
       </nav>
 
       <form
+        v-if="onLibrary"
         class="search"
         role="search"
         aria-label="Search icons"
@@ -169,6 +193,19 @@ onBeforeUnmount(() =>
 .nav-tab:hover,
 .nav-tab.is-active {
   color: var(--ink);
+}
+
+.nav-tab {
+  text-decoration: none;
+}
+
+.nav-tab.is-planned {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.nav-tab.is-planned:hover {
+  color: var(--muted);
 }
 
 .brand {

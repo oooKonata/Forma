@@ -10,6 +10,12 @@ export const router = createRouter({
       meta: { title: 'Forma — Line icons' },
     },
     {
+      path: '/guide',
+      name: 'guide',
+      component: () => import('@/views/GuideView.vue'),
+      meta: { title: 'Forma — SVG editor' },
+    },
+    {
       path: '/:pathMatch(.*)*',
       redirect: '/',
     },
