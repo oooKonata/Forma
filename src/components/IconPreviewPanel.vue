@@ -1,23 +1,22 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
-import type { IconNode } from 'lucide'
+import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import IconGlyph from '@/components/IconGlyph.vue'
-import OverlayScrollbar from '@/components/OverlayScrollbar.vue'
+import IconLattice from '@/components/IconLattice.vue'
 import UiIcon from '@/components/UiIcon.vue'
 import { useIconActions } from '@/composables/useIconActions'
 import { ICON_CATEGORIES, getIconCategory } from '@/data/icon-categories'
 import { useLibraryStore } from '@/stores/library'
 import { useSettingsStore } from '@/stores/settings'
 import { writeClipboard } from '@/utils/clipboard'
-import { makeSvg } from '@/utils/svg'
 
 const PREVIEW_SIZE = 96
 
 const library = useLibraryStore()
 const settings = useSettingsStore()
-const { selectedIcon } = storeToRefs(library)
-const { color, strokeWidth, size } = storeToRefs(settings)
+const { selectedIcon, customCategories } = storeToRefs(library)
+const { color, strokeWidth } = storeToRefs(settings)
 const { copied, copy, download } = useIconActions(selectedIcon)
 
 /** Placeholder tag line until icons carry their own tags. */
@@ -25,104 +24,132 @@ const selectedCategoryLabel = computed(() => {
   const icon = selectedIcon.value
   if (!icon) return ''
 
+  if (icon.custom) {
+    return (
+      customCategories.value.find(
+        (category) => category.id === icon.custom?.categoryId,
+      )?.label ?? 'All'
+    )
+  }
+
   const id = getIconCategory(icon.name)
   return ICON_CATEGORIES.find((item) => item.id === id)?.label ?? ''
 })
 
-/** The exact markup the copy/download buttons hand out. */
-const svgCode = computed(() => {
-  const icon = selectedIcon.value
-  if (!icon) return ''
-
-  return makeSvg(icon.nodes, {
-    color: color.value,
-    size: size.value,
-    strokeWidth: strokeWidth.value,
-  })
-})
-
-const codeScroll = ref<HTMLElement | null>(null)
-
-type PreviewAction = 'copy' | 'beautify' | 'download' | 'upload'
-
-const DEFAULT_ACTION: PreviewAction = 'copy'
-
-/**
- * One pill is long at a time: hovering or focusing a pill expands it and
- * folds the others back into 36px circles; leaving the row returns to Copy.
- * The switch is instant — no width animation to interrupt.
- */
-const expandedAction = ref<PreviewAction>(DEFAULT_ACTION)
-
-/**
- * Once the file picker opens the pointer belongs to the OS dialog, so Upload
- * drops back to its circle straight away and only re-expands after the
- * pointer has genuinely left the row and come back.
- */
-const uploadPickerOpen = ref(false)
-const expandAction = (action: PreviewAction): void => {
-  if (action === 'upload' && uploadPickerOpen.value) return
-
-  expandedAction.value = action
-}
-const releaseUpload = (): void => {
-  uploadPickerOpen.value = false
-}
-const collapseActions = (): void => {
-  expandedAction.value = DEFAULT_ACTION
-}
-
-const fileInput = ref<HTMLInputElement | null>(null)
-
-/** Uploads are preview-only: the parsed shapes join the library as custom icons. */
-const triggerUpload = () => fileInput.value?.click()
-
-const openUpload = (): void => {
-  // The picker takes the pointer hostage: fold the pill back to its circle
-  // right away instead of leaving it stuck in the hover state.
-  expandedAction.value = DEFAULT_ACTION
-  uploadPickerOpen.value = true
-  triggerUpload()
-}
+/** Imported solid artwork is painted by fill, everything else by stroke. */
+const selectedPaint = computed(() => selectedIcon.value?.custom?.paint ?? 'stroke')
 
 /** Reserved for the upcoming AI pass: the icon gets retraced and swapped. */
 const beautifyIcon = (): void => {
   if (!selectedIcon.value) return
 }
 
-const readNodes = (root: Element): IconNode =>
-  Array.from(root.children).flatMap((child) => {
-    const attributes = Object.fromEntries(
-      Array.from(child.attributes).map((attribute) => [attribute.name, attribute.value]),
-    )
+/** Imported icons can be renamed in place; shipped artwork is read-only. */
+const canRename = computed(() => Boolean(selectedIcon.value?.custom))
+const renaming = ref(false)
+const renameDraft = ref('')
+const renameInput = ref<HTMLInputElement | null>(null)
 
-    // Drop the size decorations so the icon keeps the shared 24px viewBox.
-    delete attributes.width
-    delete attributes.height
+const startRename = (): void => {
+  const icon = selectedIcon.value
+  if (!icon?.custom) return
 
-    const tag = child.tagName.toLowerCase()
-    return tag ? [[tag, attributes] as IconNode[number]] : []
+  renaming.value = true
+  renameDraft.value = icon.name
+  void nextTick(() => {
+    renameInput.value?.focus()
+    renameInput.value?.select()
   })
+}
 
-const onFileChange = async (event: Event) => {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file) return
+const cancelRename = (): void => {
+  renaming.value = false
+}
 
-  try {
-    const document_ = new DOMParser().parseFromString(await file.text(), 'image/svg+xml')
-    const root = document_.documentElement
-    if (!root || root.tagName.toLowerCase() !== 'svg') return
+const commitRename = (): void => {
+  if (!renaming.value) return
 
-    const nodes = readNodes(root)
-    if (!nodes.length) return
+  const icon = selectedIcon.value
+  renaming.value = false
+  if (!icon) return
 
-    const name = file.name.replace(/\.svg$/i, '').trim() || 'Uploaded icon'
-    library.addCustomIcon({ name, nodes, aliases: [], searchText: name.toLowerCase() })
-  } catch {
-    // A malformed file leaves the current selection untouched.
+  const next = renameDraft.value.trim()
+  if (!next || next === icon.name) return
+  library.renameCustomIcon(icon.name, next)
+}
+
+/** One pill at a time: whichever action the pointer or focus is on. */
+type PreviewAction = 'copy' | 'download' | 'beautify' | 'delete'
+const DEFAULT_ACTION: PreviewAction = 'copy'
+const expandedAction = ref<PreviewAction>(DEFAULT_ACTION)
+
+/**
+ * The label's expanded width is measured before expanding so the pill, the
+ * label and the 4px gap all interpolate over the exact same span. Matching the
+ * spans is what keeps the glyph centred instead of sliding out and back.
+ */
+const measureLabel = (event: Event) => {
+  const button = event.currentTarget as HTMLElement | null
+  const label = button?.querySelector<HTMLElement>('.action-label')
+  if (!button || !label) return
+
+  const range = document.createRange()
+  range.selectNodeContents(label)
+  const width = Math.ceil(range.getBoundingClientRect().width)
+  range.detach()
+
+  if (width > 0) button.style.setProperty('--label-max', `${width}px`)
+}
+
+const expandAction = (action: PreviewAction, event?: Event): void => {
+  if (event) measureLabel(event)
+  expandedAction.value = action
+}
+
+const collapseActions = (): void => {
+  expandedAction.value = DEFAULT_ACTION
+}
+
+/** Built-in icons are shipped artwork, only imports can be removed. */
+const canDelete = computed(() => Boolean(selectedIcon.value?.custom))
+
+/**
+ * Deleting the only icon of a user-made library would leave an empty library
+ * behind, so that delete asks first and removes the library too.
+ */
+const doomedLibrary = computed(() => {
+  const custom = selectedIcon.value?.custom
+  if (!custom) return null
+
+  const owner = library.libraries.find((item) => item.id === custom.libraryId)
+  // Lucide is shipped: deleting its icons never touches the library itself.
+  if (!owner || owner.builtin) return null
+  if (library.iconsOf(custom.libraryId).length > 1) return null
+  return owner
+})
+
+const confirmOpen = ref(false)
+
+const deleteIcon = (): void => {
+  const name = selectedIcon.value?.name
+  if (!name || !canDelete.value) return
+
+  if (doomedLibrary.value) {
+    confirmOpen.value = true
+    return
   }
+
+  library.deleteCustomIcon(name)
+}
+
+const confirmDelete = (): void => {
+  const name = selectedIcon.value?.name
+  const libraryId = doomedLibrary.value?.id
+  confirmOpen.value = false
+  if (!name) return
+
+  library.deleteCustomIcon(name)
+  if (libraryId) library.deleteLibrary(libraryId)
 }
 
 // Two flags on purpose: `nameCopied` drives the icon, `nameCopyPinned` keeps the
@@ -166,6 +193,32 @@ watch(selectedIcon, () => {
   clearNameTimers()
   nameCopied.value = false
   nameCopyPinned.value = false
+  renaming.value = false
+})
+
+/** Seed every label width once, so the default expanded pill is centred too. */
+const measureAllLabels = () => {
+  document
+    .querySelectorAll<HTMLElement>('.preview-actions .action-button')
+    .forEach((button) => {
+      const label = button.querySelector<HTMLElement>('.action-label')
+      if (!label) return
+
+      const range = document.createRange()
+      range.selectNodeContents(label)
+      const width = Math.ceil(range.getBoundingClientRect().width)
+      range.detach()
+
+      if (width > 0) button.style.setProperty('--label-max', `${width}px`)
+    })
+}
+
+onMounted(() => {
+  void nextTick(measureAllLabels)
+})
+
+watch([selectedIcon, copied], () => {
+  void nextTick(measureAllLabels)
 })
 
 onBeforeUnmount(() => {
@@ -176,15 +229,7 @@ onBeforeUnmount(() => {
 <template>
   <section class="preview" aria-label="Selected icon">
     <div class="preview-grid">
-      <svg
-        class="preview-lattice"
-        viewBox="0 0 24 24"
-        preserveAspectRatio="none"
-        aria-hidden="true"
-      >
-        <line v-for="step in 23" :key="`v-${step}`" :x1="step" y1="0" :x2="step" y2="24" />
-        <line v-for="step in 23" :key="`h-${step}`" x1="0" :y1="step" x2="24" :y2="step" />
-      </svg>
+      <IconLattice />
 
       <IconGlyph
         v-if="selectedIcon"
@@ -192,12 +237,29 @@ onBeforeUnmount(() => {
         :size="PREVIEW_SIZE"
         :color="color"
         :stroke-width="strokeWidth"
+        :paint="selectedPaint"
       />
     </div>
 
     <div class="preview-meta">
       <div class="preview-name-row">
-        <span class="preview-name">{{ selectedIcon?.name ?? '—' }}</span>
+        <span
+          v-if="!renaming"
+          class="preview-name"
+          :title="canRename ? 'Double-click to rename' : undefined"
+          @dblclick="startRename"
+        >{{ selectedIcon?.name ?? '—' }}</span>
+        <input
+          v-else
+          ref="renameInput"
+          v-model="renameDraft"
+          class="preview-rename"
+          spellcheck="false"
+          autocomplete="off"
+          @keydown.enter.prevent="commitRename"
+          @keydown.esc.prevent="cancelRename"
+          @blur="commitRename"
+        />
         <button
           v-if="selectedIcon"
           type="button"
@@ -207,7 +269,11 @@ onBeforeUnmount(() => {
           :title="nameCopied ? 'Copied' : 'Copy name'"
           @click="copyName"
         >
-          <UiIcon :name="nameCopied ? 'Check' : 'Copy'" :size="16" :stroke-width="2" />
+          <UiIcon
+            :name="nameCopied ? 'Check' : 'Copy'"
+            :size="16"
+            :stroke-width="2"
+          />
         </button>
       </div>
       <div class="preview-tag">{{ selectedCategoryLabel }}</div>
@@ -220,13 +286,13 @@ onBeforeUnmount(() => {
     >
       <button
         type="button"
-        class="action-button"
+        class="action-button is-primary"
         :class="{ 'is-expanded': expandedAction === 'copy' }"
         :disabled="!selectedIcon"
         :title="copied ? 'Copied' : 'Copy SVG'"
         aria-label="Copy SVG"
-        @pointerenter="expandAction('copy')"
-        @focus="expandAction('copy')"
+        @pointerenter="expandAction('copy', $event)"
+        @focus="expandAction('copy', $event)"
         @click="copy"
       >
         <UiIcon :name="copied ? 'Check' : 'Copy'" :size="16" :stroke-width="2" />
@@ -236,27 +302,12 @@ onBeforeUnmount(() => {
       <button
         type="button"
         class="action-button"
-        :class="{ 'is-expanded': expandedAction === 'beautify' }"
-        :disabled="!selectedIcon"
-        title="Beautify with AI"
-        aria-label="Beautify with AI"
-        @pointerenter="expandAction('beautify')"
-        @focus="expandAction('beautify')"
-        @click="beautifyIcon"
-      >
-        <UiIcon name="Sparkles" :size="16" :stroke-width="2" />
-        <span class="action-label">Beautify</span>
-      </button>
-
-      <button
-        type="button"
-        class="action-button"
         :class="{ 'is-expanded': expandedAction === 'download' }"
         :disabled="!selectedIcon"
         title="Download SVG"
         aria-label="Download SVG"
-        @pointerenter="expandAction('download')"
-        @focus="expandAction('download')"
+        @pointerenter="expandAction('download', $event)"
+        @focus="expandAction('download', $event)"
         @click="download"
       >
         <UiIcon name="Download" :size="16" :stroke-width="2" />
@@ -266,31 +317,45 @@ onBeforeUnmount(() => {
       <button
         type="button"
         class="action-button"
-        :class="{ 'is-expanded': expandedAction === 'upload' }"
-        title="Upload an SVG"
-        aria-label="Upload an SVG"
-        @pointerenter="expandAction('upload')"
-        @pointerleave="releaseUpload"
-        @focus="expandAction('upload')"
-        @click="openUpload"
+        :class="{ 'is-expanded': expandedAction === 'beautify' }"
+        :disabled="!selectedIcon"
+        title="Beautify with AI"
+        aria-label="Beautify with AI"
+        @pointerenter="expandAction('beautify', $event)"
+        @focus="expandAction('beautify', $event)"
+        @click="beautifyIcon"
       >
-        <UiIcon name="Upload" :size="16" :stroke-width="2" />
-        <span class="action-label">Upload</span>
+        <UiIcon name="Sparkles" :size="16" :stroke-width="2" />
+        <span class="action-label">Beautify</span>
+      </button>
+
+      <button
+        type="button"
+        class="action-button"
+        :class="{ 'is-expanded': expandedAction === 'delete' }"
+        :disabled="!canDelete"
+        :title="canDelete ? 'Delete icon' : 'Only imported icons can be deleted'"
+        aria-label="Delete icon"
+        @pointerenter="expandAction('delete', $event)"
+        @focus="expandAction('delete', $event)"
+        @click="deleteIcon"
+      >
+        <UiIcon name="Trash2" :size="16" :stroke-width="2" />
+        <span class="action-label">Delete</span>
       </button>
     </div>
 
-    <div class="code-panel">
-      <pre ref="codeScroll" class="code-scroll scroll-viewport"><code>{{ svgCode }}</code></pre>
-      <OverlayScrollbar :target="codeScroll" />
-    </div>
-
-    <input
-      ref="fileInput"
-      class="sr-only"
-      type="file"
-      accept="image/svg+xml,.svg"
-      tabindex="-1"
-      @change="onFileChange"
+    <ConfirmDialog
+      :open="confirmOpen"
+      :title="`Delete “${selectedIcon?.name ?? ''}”?`"
+      :body="
+        doomedLibrary
+          ? `This is the last icon in “${doomedLibrary.label}”, so the library will be deleted as well.`
+          : ''
+      "
+      confirm-label="Delete"
+      @confirm="confirmDelete"
+      @cancel="confirmOpen = false"
     />
   </section>
 </template>
@@ -320,22 +385,8 @@ onBeforeUnmount(() => {
   background: transparent;
 }
 
-/* 24 cells drawn between the frame: no line ever sits on the border. */
-.preview-lattice {
-  position: absolute;
-  inset: 0;
-  color: rgba(27, 26, 22, 0.08);
-  pointer-events: none;
-}
-
-.preview-lattice line {
-  stroke: currentColor;
-  stroke-width: 1;
-  vector-effect: non-scaling-stroke;
-}
-
 /* The icon glyph fills the frame; the lattice keeps its own inset. */
-.preview-grid > :deep(svg:not(.preview-lattice)) {
+.preview-grid > :deep(svg:not(.lattice)) {
   position: relative;
   display: block;
   width: 100%;
@@ -410,22 +461,25 @@ onBeforeUnmount(() => {
   line-height: 16px;
 }
 
+/* One pill at a time: 256 - 3 circles x 36 - 3 gaps x 8 = 124 for the label. */
+
 .preview-actions {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-/* One pill stays long; the rest fold into 36px circles.
-   256 - 3 × 36 circles - 3 × 8 gaps = 124 for the expanded pill. */
 .action-button {
-  display: flex;
+  display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
+  /* Glyph + label stay a single centred group in every state. */
   justify-content: center;
+  gap: 0;
   width: 36px;
   height: 36px;
   padding: 0;
+  overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--paper-card);
@@ -435,32 +489,74 @@ onBeforeUnmount(() => {
   font-size: var(--text-body);
   font-weight: 500;
   letter-spacing: 0.01em;
-  /* 36px slot so the 14px label sits dead centre inside the pill. */
-  line-height: 36px;
   white-space: nowrap;
-  /* Geometry is not animated: the pill just changes shape on hover. */
   transition:
+    width 170ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    padding 170ms cubic-bezier(0.2, 0.8, 0.2, 1),
     background-color 120ms ease,
     border-color 120ms ease,
     color 120ms ease,
     opacity 120ms ease;
 }
 
-/* No border highlight on hover: expanding into the accent pill is the
-   feedback, so the idle circles keep their hairline. */
-
-/* The long pill is the focal one, so the accent travels with it. */
 .action-button.is-expanded {
   width: calc(100% - 132px);
-  padding: 0 12px;
+}
+
+
+.action-label {
+  max-width: 0;
+  /* Shrinks with the pill instead of overflowing: overflow is what used to push
+     the glyph past centre and read as a leftward bounce. */
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  margin-left: 0;
+  opacity: 0;
+  transition:
+    max-width 170ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    margin-left 170ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 120ms ease;
+}
+
+/* `--label-max` is the measured text width, so the pill, the 4px gap and the
+   label finish interpolating together and the glyph never drifts. */
+.action-button.is-expanded .action-label {
+  max-width: var(--label-max, 140px);
+  margin-left: 4px;
+  opacity: 1;
+}
+
+.action-button:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--paper-raised);
+}
+
+.preview-rename {
+  width: 100%;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--paper-raised);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-heading);
+  font-weight: 500;
+  outline: none;
+}
+
+/* Copy is the primary action, so it keeps the accent plate. */
+.action-button.is-primary {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--cream);
 }
 
-.action-button.is-expanded:hover:not(:disabled) {
-  border-color: #ef4a25;
-  background: #ef4a25;
+.action-button.is-primary:hover:not(:disabled) {
+  border-color: var(--accent-press);
+  background: var(--accent-press);
 }
 
 .action-button:disabled {
@@ -468,45 +564,5 @@ onBeforeUnmount(() => {
   opacity: 0.35;
 }
 
-/* Only the long pill carries a label; circles are icon-only. */
-.action-label {
-  display: none;
-  margin-left: 4px;
-}
 
-.is-expanded .action-label {
-  display: inline;
-}
-
-/* Code preview: takes the rest of the column, scrolls on its own. */
-.code-panel {
-  position: relative;
-  flex: 1 1 auto;
-  min-height: 256px;
-  margin-top: 24px;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-}
-
-.code-scroll {
-  height: 100%;
-  margin: 0;
-  /* 10px sideways (12 elsewhere) buys the 2px the longest code line needs. */
-  padding: 12px 10px;
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-
-.code-scroll code {
-  display: block;
-  color: var(--muted);
-  /* Code reads in a monospace stack: VSCode's Windows default (Consolas),
-     macOS default (SF Mono / Menlo) and Microsoft's Cascadia. */
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 1.65;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
 </style>

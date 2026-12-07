@@ -13,6 +13,9 @@ const searchInput = ref<HTMLInputElement | null>(null)
 const NAV_TABS: { label: string; to?: string; name?: string }[] = [
   { label: 'Icons', to: '/', name: 'library' },
   { label: 'Guide', to: '/guide', name: 'guide' },
+  { label: 'Design', to: '/design', name: 'design' },
+  { label: 'Skill', to: '/skill', name: 'skill' },
+  { label: 'Games', to: '/games', name: 'games' },
   { label: 'Resource' },
   { label: 'MCP' },
   { label: 'Fonts' },
@@ -110,7 +113,7 @@ onBeforeUnmount(() =>
         @submit.prevent
       >
         <span class="search-glyph" aria-hidden="true">
-          <UiIcon name="Search" :size="14" :stroke-width="1.9" />
+          <UiIcon name="Search" :size="16" :stroke-width="1.9" />
         </span>
 
         <input
@@ -132,7 +135,7 @@ onBeforeUnmount(() =>
           title="Clear search"
           @click="clearSearch"
         >
-          <UiIcon name="X" :size="12" :stroke-width="2" />
+          <UiIcon name="X" :size="14" :stroke-width="2" />
         </button>
         <kbd v-else class="search-kbd" aria-hidden="true">/</kbd>
       </form>
@@ -142,14 +145,14 @@ onBeforeUnmount(() =>
 
 <style scoped>
 .topbar {
-  position: sticky;
-  top: 0;
-  z-index: 50;
-  width: 100%;
+  /* A real row above the columns: full-bleed surface and hairline, with the
+     content pinned to the canvas width. Nothing scrolls over the hairline. */
+  position: relative;
+  flex: 0 0 auto;
+  height: 65px;
+  overflow: hidden;
   background: rgba(252, 251, 247, 0.94);
-  box-shadow: 0 1px 0 rgba(27, 26, 22, 0.05);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid rgba(27, 26, 22, 0.05);
 }
 
 .topbar-inner {
@@ -159,11 +162,14 @@ onBeforeUnmount(() =>
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: 16px;
-  width: 100%;
-  max-width: var(--workspace-max);
+  /* Same width as the canvas so brand and search line up with the columns;
+     --canvas-shift drags it with the horizontal scroll of narrower windows. */
+  width: var(--workspace-max);
+  max-width: none;
   height: var(--bar-height);
   margin: 0 auto;
   padding: 0 var(--workspace-padding);
+  transform: translateX(var(--canvas-shift, 0px));
 }
 
 .nav-tabs {
@@ -249,7 +255,7 @@ onBeforeUnmount(() =>
   display: flex;
   align-items: center;
   justify-self: end;
-  width: 260px;
+  width: 256px;
   height: 36px;
   padding: 0 8px 0 12px;
   gap: 8px;
@@ -262,6 +268,7 @@ onBeforeUnmount(() =>
     box-shadow 160ms ease;
 }
 
+.search:hover,
 .search:focus-within {
   border-color: var(--line-strong);
   background: var(--paper-raised);
@@ -346,3 +353,10 @@ onBeforeUnmount(() =>
 }
 
 </style>
+
+
+
+
+
+
+

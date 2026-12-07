@@ -7,6 +7,7 @@
   --line: #e3ddd1;
   --line-strong: #cbc5b8;
   --accent: #ff5a36;
+  --accent-press: #ef4a25;
   --cream: #f8f5ed;
   /* Hover label follows Lucide: neutral black plate, pure white label. */
   --tooltip-bg: #0a0a0a;
@@ -97,10 +98,16 @@ button {
 }
 
 button:focus-visible,
-input:focus-visible,
-label:focus-within {
+input[type='range']:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
+}
+
+/* Text fields signal focus with their own border, not a second rectangle. */
+input:not([type='range']):focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: none;
 }
 
 ::selection {

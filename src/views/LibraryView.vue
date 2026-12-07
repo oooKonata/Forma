@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
+import { useRouter } from 'vue-router'
+import EmptySearch from '@/components/EmptySearch.vue'
 import IconTile from '@/components/IconTile.vue'
 import UiIcon from '@/components/UiIcon.vue'
 import { useLibraryScroll } from '@/composables/scrollTarget'
 import { useLibraryStore } from '@/stores/library'
 import { useSettingsStore } from '@/stores/settings'
 
+const router = useRouter()
 const getLibraryScroll = useLibraryScroll()
 const library = useLibraryStore()
 const settings = useSettingsStore()
@@ -18,12 +21,17 @@ const {
   resultCount,
   query,
   activeAnchor,
+  activeLibraryId,
   jumpAt,
 } = storeToRefs(library)
-const { size } = storeToRefs(settings)
+const { color, size, strokeWidth } = storeToRefs(settings)
 
+/* The tiles are painted entirely from these three variables: the glyphs never
+   re-render, only the CSS custom properties change. */
 const gridStyle = computed<Record<string, string>>(() => ({
   '--icon-size': `${size.value}px`,
+  '--icon-color': color.value,
+  '--icon-stroke': String(strokeWidth.value),
 }))
 
 /** "All" is one continuous grid; any other anchor shows the grouped view. */
@@ -33,6 +41,32 @@ const flatMode = computed(
 
 /** Grouped sections carry the top offset in their own titles. */
 const groupedMode = computed(() => !hasQuery.value && !flatMode.value)
+
+/* Freshly imported icons get one dot; the flag is cleared right after painting,
+   so the next visit (or a reload) is quiet. Covers both mount and an import
+   that lands while this page is already open. */
+const newNames = ref<Set<string>>(new Set())
+
+const freshNames = computed(() =>
+  library
+    .iconsOf(activeLibraryId.value)
+    .filter((icon) => icon.custom?.isNew)
+    .map((icon) => icon.name),
+)
+
+watch(
+  freshNames,
+  (names) => {
+    if (!names.length) return
+    newNames.value = new Set(names)
+    library.markIconsSeen(names)
+  },
+  { immediate: true },
+)
+
+const startImport = () => {
+  void router.push({ name: 'import' })
+}
 
 let frame = 0
 let scroller: HTMLElement | null = null
@@ -92,6 +126,8 @@ const bindScroller = () => {
 }
 
 onMounted(async () => {
+  // A library created in the import page but never filled has no reason to live.
+  library.pruneEmptyLibraries()
   await nextTick()
   bindScroller()
   window.addEventListener('resize', onScroll)
@@ -117,7 +153,7 @@ onBeforeUnmount(() => {
     aria-label="Icon library"
   >
     <ul
-      v-if="!hasQuery && flatMode"
+      v-if="!hasQuery && flatMode && allIcons.length"
       class="icon-grid"
       :style="gridStyle"
     >
@@ -126,10 +162,11 @@ onBeforeUnmount(() => {
         :key="icon.name"
         :icon="icon"
         :index="index"
+        :is-new="newNames.has(icon.name)"
       />
     </ul>
 
-    <template v-else-if="!hasQuery">
+    <template v-else-if="!hasQuery && allIcons.length">
       <section
         v-for="section in sections"
         :id="`icon-section-${section.id}`"
@@ -148,6 +185,7 @@ onBeforeUnmount(() => {
             :key="icon.name"
             :icon="icon"
             :index="index"
+            :is-new="newNames.has(icon.name)"
           />
         </ul>
       </section>
@@ -163,23 +201,33 @@ onBeforeUnmount(() => {
         :key="icon.name"
         :icon="icon"
         :index="index"
+        :is-new="newNames.has(icon.name)"
       />
     </ul>
 
     <div
-      v-else
+      v-else-if="!hasQuery && !allIcons.length"
       class="empty"
       role="status"
-      :aria-label="`No icons match ${query}`"
+      aria-label="This library has no icons yet"
     >
       <UiIcon
         class="empty-glyph"
-        name="SearchX"
+        name="Upload"
         :size="32"
         :stroke-width="1.35"
       />
-      <span class="empty-query">{{ query }}</span>
+      <span class="empty-query">This library is empty</span>
+      <button type="button" class="empty-action" @click="startImport">
+        Import an icon
+      </button>
     </div>
+
+    <EmptySearch
+      v-else-if="hasQuery && !resultCount"
+      :query="query"
+      @clear="library.clearQuery()"
+    />
 
     <p class="sr-only" aria-live="polite">
       {{ resultCount }} {{ resultCount === 1 ? 'icon' : 'icons' }}
@@ -253,5 +301,27 @@ onBeforeUnmount(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.empty-action {
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper-card);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-body);
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease;
+}
+
+.empty-action:hover {
+  border-color: var(--ink);
+  background: var(--paper-raised);
+}
 </style>
+
+
 

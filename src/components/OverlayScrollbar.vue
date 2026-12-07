@@ -9,6 +9,8 @@ import { onBeforeUnmount, ref, watch } from 'vue'
  */
 const props = defineProps<{
   target: HTMLElement | null
+  /** Pin to the window edge instead of the host element's right edge. */
+  fixed?: boolean
 }>()
 
 const MIN_THUMB = 40
@@ -146,7 +148,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="overlay-scrollbar" :class="{ 'is-visible': visible }" aria-hidden="true">
+  <div
+    class="overlay-scrollbar"
+    :class="{ 'is-visible': visible, 'is-fixed': fixed }"
+    aria-hidden="true"
+  >
     <div
       v-show="thumbHeight > 0"
       class="overlay-thumb"
@@ -173,6 +179,14 @@ onBeforeUnmount(() => {
   opacity: 1;
 }
 
+/* Full-page views: the thumb belongs to the window edge, not the canvas. */
+.overlay-scrollbar.is-fixed {
+  position: fixed;
+  top: var(--topbar-height, 65px);
+  right: 0;
+  bottom: 0;
+}
+
 .overlay-thumb {
   position: absolute;
   /* 6px bar, 2px off the edge that bounds the column. */
@@ -189,3 +203,4 @@ onBeforeUnmount(() => {
   background: rgba(27, 26, 22, 0.3);
 }
 </style>
+

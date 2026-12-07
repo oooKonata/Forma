@@ -9,6 +9,7 @@ import type { LibraryIcon } from '@/types/icon'
 const props = defineProps<{
   icon: LibraryIcon
   index: number
+  isNew?: boolean
 }>()
 
 const library = useLibraryStore()
@@ -46,7 +47,12 @@ const onFocus = (event: FocusEvent) => {
     <button
       type="button"
       class="tile"
-      :class="{ 'is-selected': isSelected }"
+      :class="{
+        'is-selected': isSelected,
+        'is-fill': icon.custom?.paint === 'fill',
+        'is-custom': !!icon.custom,
+        'is-new': isNew,
+      }"
       :aria-label="`Select ${icon.name}`"
       :aria-pressed="isSelected"
       @click="select"
@@ -120,6 +126,25 @@ const onFocus = (event: FocusEvent) => {
   stroke-width: var(--icon-stroke, 2);
 }
 
+/* Filled imports paint their solid shapes with the same colour variable. */
+.tile.is-fill :deep(svg) {
+  fill: var(--icon-color, currentColor);
+  stroke: none;
+}
+
+/* A quiet dot marks artwork the user imported, without touching the glyph. */
+.tile.is-new::after {
+  content: '';
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0.55;
+}
+
 @keyframes tile-in {
   from {
     opacity: 0;
@@ -137,3 +162,4 @@ const onFocus = (event: FocusEvent) => {
   }
 }
 </style>
+

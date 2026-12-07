@@ -16,6 +16,30 @@ export const router = createRouter({
       meta: { title: 'Forma — SVG editor' },
     },
     {
+      path: '/design',
+      name: 'design',
+      component: () => import('@/views/DesignView.vue'),
+      meta: { title: 'Forma — Design system' },
+    },
+    {
+      path: '/import',
+      name: 'import',
+      component: () => import('@/views/ImportView.vue'),
+      meta: { title: 'Forma — Import an icon' },
+    },
+    {
+      path: '/skill',
+      name: 'skill',
+      component: () => import('@/views/SkillView.vue'),
+      meta: { title: 'Forma — Design skill' },
+    },
+    {
+      path: '/games',
+      name: 'games',
+      component: () => import('@/views/GamesView.vue'),
+      meta: { title: 'Forma — Games' },
+    },
+    {
       path: '/:pathMatch(.*)*',
       redirect: '/',
     },
@@ -29,3 +53,4 @@ router.afterEach((to) => {
   document.title =
     typeof to.meta.title === 'string' ? to.meta.title : 'Forma'
 })
+

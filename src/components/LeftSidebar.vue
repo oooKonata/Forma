@@ -14,7 +14,7 @@ import {
   STROKE_MIN,
   STROKE_STEP,
 } from '@/constants/settings'
-import type { CategoryId } from '@/data/icon-categories'
+import type { AnchorId, CustomCategoryId, LibraryId } from '@/types/icon'
 import { useLibraryStore } from '@/stores/library'
 import { useSettingsStore } from '@/stores/settings'
 import { contrastOn } from '@/utils/color'
@@ -28,6 +28,9 @@ const {
   categories,
   activeAnchor,
   hasQuery,
+  libraries,
+  activeLibrary,
+  activeLibraryId,
 } = storeToRefs(library)
 const {
   color,
@@ -40,33 +43,52 @@ const {
 
 const anchorItems = computed(() => categories.value)
 
-type IconSource = 'lucide' | 'custom'
+const removeCategory = (id: string) => {
+  library.deleteCategory(id as CustomCategoryId)
+}
 
 /**
- * Source menu in the Categories head. The two entries split the catalogue into
- * the shipped Lucide set and user-imported icons; only the menu itself is wired
- * here, the filter lands when custom icons exist.
+ * Source menu in the Categories head. Every entry is a library — the shipped
+ * Lucide set, the default Custom bucket, or one the user created — and picking
+ * one swaps the whole column: its categories, its counts, its grid.
  */
-const sourceOptions: { id: IconSource; label: string }[] = [
-  { id: 'lucide', label: 'Lucide' },
-  { id: 'custom', label: 'Custom' },
-]
-
-const iconSource = ref<IconSource>('lucide')
 const sourceMenuOpen = ref(false)
 const sourceWrap = ref<HTMLElement | null>(null)
-
-const sourceLabel = computed(
-  () => sourceOptions.find((option) => option.id === iconSource.value)?.label ?? 'Lucide',
-)
 
 const toggleSourceMenu = () => {
   sourceMenuOpen.value = !sourceMenuOpen.value
 }
 
-const selectSource = (id: IconSource) => {
-  iconSource.value = id
+const selectSource = (id: LibraryId) => {
+  library.setActiveLibrary(id)
   sourceMenuOpen.value = false
+}
+
+const focusSourceInput = () =>
+  nextTick(() => {
+    sourceWrap.value?.querySelector<HTMLInputElement>('.source-input')?.focus()
+  })
+const renamingLibrary = ref<LibraryId | null>(null)
+const renameDraft = ref('')
+
+
+const startRenamingLibrary = (id: LibraryId, label: string) => {
+  renamingLibrary.value = id
+  renameDraft.value = label
+  void focusSourceInput()
+}
+
+const commitRename = () => {
+  const id = renamingLibrary.value
+  if (!id) return
+  library.renameLibrary(id, renameDraft.value)
+  renamingLibrary.value = null
+  renameDraft.value = ''
+}
+
+const cancelRename = () => {
+  renamingLibrary.value = null
+  renameDraft.value = ''
 }
 
 const closeSourceMenu = () => {
@@ -139,7 +161,7 @@ const applyPickerColor = (next: string) => {
   settings.setColor(next)
 }
 
-const jumpTo = async (id: CategoryId) => {
+const jumpTo = async (id: AnchorId) => {
   if (hasQuery.value) library.clearQuery()
 
   library.markJump()
@@ -158,7 +180,13 @@ const jumpTo = async (id: CategoryId) => {
   }
 
   const target = document.getElementById(`icon-section-${id}`)
-  if (!viewport || !target) return
+  if (!viewport) return
+  if (!target) {
+    // A category with no icons renders no section: fall back to the flat list.
+    library.setAnchor('all')
+    viewport.scrollTo({ top: 0 })
+    return
+  }
 
   // Park the section at the top of its own scroll region, not the page.
   const top =
@@ -309,10 +337,10 @@ const setStrokeFromRange = (event: Event) => {
             :class="{ 'is-open': sourceMenuOpen }"
             aria-haspopup="listbox"
             :aria-expanded="sourceMenuOpen"
-            :title="`Icon source: ${sourceLabel}`"
+            :title="`Library: ${activeLibrary.label}`"
             @click="toggleSourceMenu"
           >
-            <span class="source-label">{{ sourceLabel }}</span>
+            <span class="source-label">{{ activeLibrary.label }}</span>
             <UiIcon
               name="ChevronDown"
               :size="16"
@@ -325,40 +353,85 @@ const setStrokeFromRange = (event: Event) => {
             v-if="sourceMenuOpen"
             class="source-menu"
             role="listbox"
-            aria-label="Icon source"
+            aria-label="Icon library"
           >
-            <button
-              v-for="option in sourceOptions"
-              :key="option.id"
-              type="button"
-              role="option"
-              class="source-option"
-              :class="{ 'is-active': option.id === iconSource }"
-              :aria-selected="option.id === iconSource"
-              @click="selectSource(option.id)"
+            <div
+              v-for="item in libraries"
+              :key="item.id"
+              class="source-row"
             >
-              {{ option.label }}
-            </button>
+              <input
+                v-if="renamingLibrary === item.id"
+                
+                v-model="renameDraft"
+                class="source-input"
+                aria-label="Library name"
+                spellcheck="false"
+                autocomplete="off"
+                @keydown.esc.prevent="cancelRename"
+                @keydown.enter.prevent="commitRename"
+                @blur="commitRename"
+              />
+              <button
+                v-else
+                type="button"
+                role="option"
+                class="source-option"
+                :class="{ 'is-active': item.id === activeLibraryId }"
+                :aria-selected="item.id === activeLibraryId"
+                @click="selectSource(item.id)"
+              >
+                {{ item.label }}
+              </button>
+
+              <button
+                v-if="!item.builtin && renamingLibrary !== item.id"
+                type="button"
+                class="source-rename"
+                :title="`Rename “${item.label}”`"
+                :aria-label="`Rename library ${item.label}`"
+                @click.stop="startRenamingLibrary(item.id, item.label)"
+              >
+                <UiIcon name="Pencil" :size="12" :stroke-width="2" />
+              </button>
+            </div>
+
+
           </div>
         </div>
       </div>
 
       <nav class="anchor-list" aria-label="Categories">
-        <button
+        <div
           v-for="item in anchorItems"
           :key="item.id"
-          type="button"
-          class="anchor"
-          :data-anchor-id="item.id"
-          :class="{ 'is-active': activeAnchor === item.id }"
-          :aria-current="activeAnchor === item.id ? 'true' : undefined"
-          @click="jumpTo(item.id)"
+          class="anchor-row"
         >
-          <span class="anchor-label">{{ item.label }}</span>
-          <span class="anchor-count">
-            {{ numberFormat.format(item.count) }}
-          </span>
-        </button>
+          <button
+            type="button"
+            class="anchor"
+            :data-anchor-id="item.id"
+            :class="{ 'is-active': activeAnchor === item.id }"
+            :aria-current="activeAnchor === item.id ? 'true' : undefined"
+            @click="jumpTo(item.id)"
+          >
+            <span class="anchor-label">{{ item.label }}</span>
+            <span class="anchor-count">
+              {{ numberFormat.format(item.count) }}
+            </span>
+          </button>
+
+          <button
+            v-if="item.custom"
+            type="button"
+            class="anchor-remove"
+            :title="`Delete “${item.label}”`"
+            :aria-label="`Delete category ${item.label}`"
+            @click.stop="removeCategory(item.id)"
+          >
+            <UiIcon name="X" :size="12" :stroke-width="2" />
+          </button>
+        </div>
       </nav>
     </section>
 
@@ -473,8 +546,8 @@ const setStrokeFromRange = (event: Event) => {
   right: 0;
   z-index: 20;
   min-width: 148px;
-  padding: 12px;
-  border-radius: 12px;
+  padding: 4px;
+  border-radius: 8px;
   background: var(--paper-card);
   box-shadow: 0 10px 24px rgba(27, 26, 22, 0.08);
 }
@@ -486,7 +559,7 @@ const setStrokeFromRange = (event: Event) => {
   height: 32px;
   padding: 0 8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 6px;
   background: transparent;
   color: var(--muted);
   cursor: pointer;
@@ -507,6 +580,67 @@ const setStrokeFromRange = (event: Event) => {
 
 .source-option.is-active {
   color: var(--accent);
+}
+
+/* Libraries are rows so a custom one can reveal its rename control. */
+.source-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.source-row .source-option {
+  flex: 1;
+  min-width: 0;
+  padding-right: 26px;
+}
+
+.source-rename {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(-50%);
+  transition:
+    opacity 120ms ease,
+    color 120ms ease,
+    background-color 120ms ease;
+}
+
+.source-row:hover .source-rename,
+.source-rename:focus-visible {
+  opacity: 1;
+}
+
+.source-rename:hover {
+  background: var(--hover-fill);
+  color: var(--ink);
+}
+
+.source-input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding: 0 7px 0 11px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--paper-card);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-body);
+  letter-spacing: 0;
+  outline: none;
 }
 
 .color-grid {
@@ -728,13 +862,70 @@ const setStrokeFromRange = (event: Event) => {
 .anchor-count {
   color: inherit;
   font-family: var(--font-ui);
-  font-size: 11px;
+  font-size: var(--text-caption);
   font-weight: 450;
   letter-spacing: 0.005em;
   font-variant-numeric: tabular-nums;
+  transition: opacity 120ms ease;
+}
+
+/* Custom categories get a delete button that trades places with the count on
+   hover, so the right edge stays aligned with the shipped rows. */
+.anchor-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.anchor-row > .anchor {
+  flex: 1;
+  min-width: 0;
+}
+
+.anchor-remove {
+  position: absolute;
+  top: 50%;
+  right: 2px;
+  display: grid;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(-50%);
+  transition: opacity 140ms ease, color 140ms ease, background-color 140ms ease;
+}
+
+.anchor-row:hover .anchor-remove,
+.anchor-remove:focus-visible {
+  opacity: 1;
+}
+
+.anchor-row:has(.anchor-remove):hover .anchor-count {
+  opacity: 0;
+}
+
+.anchor-remove:hover {
+  background: var(--hover-fill);
+  color: var(--accent);
 }
 
 </style>
+
+
+
+
+
+
+
+
+
+
 
 
 

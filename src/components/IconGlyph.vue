@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { IconNode } from 'lucide'
+import type { IconPaint } from '@/types/icon'
 
 const props = withDefaults(
   defineProps<{
@@ -8,11 +9,13 @@ const props = withDefaults(
     size?: number
     color?: string
     strokeWidth?: number
+    paint?: IconPaint
   }>(),
   {
     size: 20,
     color: 'currentColor',
     strokeWidth: 2,
+    paint: 'stroke',
   },
 )
 
@@ -25,8 +28,8 @@ const elements = computed(() => props.nodes)
     :width="size"
     :height="size"
     viewBox="0 0 24 24"
-    fill="none"
-    :stroke="color"
+    :fill="paint === 'fill' ? color : 'none'"
+    :stroke="paint === 'fill' ? 'none' : color"
     :stroke-width="strokeWidth"
     stroke-linecap="round"
     stroke-linejoin="round"

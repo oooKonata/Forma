@@ -1,15 +1,20 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, provide, ref } from 'vue'
-import { RouterView, useRoute } from 'vue-router'
+import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
+import { RouterView, useRoute, useRouter } from 'vue-router'
 import AppHeader from '@/components/AppHeader.vue'
 import IconTooltip from '@/components/IconTooltip.vue'
 import LeftSidebar from '@/components/LeftSidebar.vue'
 import OverlayScrollbar from '@/components/OverlayScrollbar.vue'
 import RightSidebar from '@/components/RightSidebar.vue'
 import { installHoverTips } from '@/composables/hoverTip'
+import { hideIconTooltip } from '@/composables/iconTooltip'
+import { installSvgCapture } from '@/composables/svgCapture'
+import { useImportStore } from '@/stores/import'
 import { libraryScrollKey } from '@/composables/scrollTarget'
 
 const route = useRoute()
+const router = useRouter()
+const importer = useImportStore()
 /** The editor needs the full canvas: no filter column on non-library pages. */
 const showSidebar = computed(() => route.name === 'library')
 
@@ -20,25 +25,52 @@ provide(libraryScrollKey, () => libraryViewport.value)
 
 /** Controls keep plain `title` attributes; route them through the shared plate. */
 let disposeHoverTips: (() => void) | null = null
+let disposeSvgCapture: (() => void) | null = null
+
+/** A dropped or pasted SVG opens the review page with the draft already parsed. */
+// A navigation must not leave a tooltip plate floating over the new page.
+watch(() => route.fullPath, () => hideIconTooltip())
+
+const acceptSvg = (text: string, fileName: string | null) => {
+  importer.loadFromText(text, fileName)
+  if (route.name !== 'import') void router.push({ name: 'import' })
+}
+
+/** Horizontal scroll of the fixed canvas; the header mirrors it so the bar's
+    content stays above the same columns on windows narrower than the canvas. */
+const scroller = ref<HTMLElement | null>(null)
+const canvasShift = ref(0)
+
+const syncCanvasShift = () => {
+  canvasShift.value = scroller.value?.scrollLeft ?? 0
+}
 
 onMounted(() => {
   disposeHoverTips = installHoverTips()
+  disposeSvgCapture = installSvgCapture(acceptSvg)
 })
 
 onBeforeUnmount(() => {
   disposeHoverTips?.()
   disposeHoverTips = null
+  disposeSvgCapture?.()
+  disposeSvgCapture = null
 })
 </script>
 
 <template>
   <div class="app-shell">
-    <!-- Fixed canvas: the page keeps its design width and scrolls sideways
-         instead of squeezing the three columns when the window gets narrower. -->
-    <div class="app-scroll">
-      <div class="app-canvas">
-        <AppHeader />
+    <!-- The bar is its own full-bleed row: its surface and hairline run edge to
+         edge, while its content is pinned to the canvas width. Being a real row
+         above the columns, nothing can ever scroll over the hairline. -->
+    <AppHeader :style="{ '--canvas-shift': `${-canvasShift}px` }" />
 
+    <!-- Fixed canvas: the page keeps its design width and scrolls sideways
+         instead of squeezing the three columns when the window gets narrower.
+         The header follows that scroll through --canvas-shift so it stays
+         aligned with the columns. -->
+    <div ref="scroller" class="app-scroll" @scroll="syncCanvasShift">
+      <div class="app-canvas">
         <div class="workspace-frame">
           <div v-if="showSidebar" class="workspace">
             <LeftSidebar />
@@ -58,7 +90,7 @@ onBeforeUnmount(() => {
             <div ref="guideViewport" class="workspace is-full scroll-viewport">
               <RouterView />
             </div>
-            <OverlayScrollbar :target="guideViewport" />
+            <OverlayScrollbar :target="guideViewport" fixed />
           </div>
         </div>
       </div>
@@ -70,6 +102,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .app-shell {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100vh;
@@ -79,6 +112,7 @@ onBeforeUnmount(() => {
 /* Horizontal-only scroller around the fixed canvas; each column still owns its
    own vertical scroll, so the page never scrolls vertically as a whole. */
 .app-scroll {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-x: auto;
@@ -157,6 +191,17 @@ onBeforeUnmount(() => {
   overscroll-behavior: contain;
 }
 
+/* Pages that scroll with their own content opt out of the row stretch, so the
+   page's bottom padding stays outside the content instead of inside the box.
+   The editor (`.guide`) keeps the stretch: its panes shrink to fit the view. */
+.workspace.is-full > .import-page,
+.workspace.is-full > .design-page,
+.workspace.is-full > .skill-page,
+.workspace.is-full > .games-page {
+  align-self: start;
+  min-height: 100%;
+}
+
 /* The divider sits on the middle column's edges, one hairline wide. */
 .library-main {
   position: relative;
@@ -194,3 +239,5 @@ onBeforeUnmount(() => {
   overscroll-behavior: contain;
 }
 </style>
+
+
