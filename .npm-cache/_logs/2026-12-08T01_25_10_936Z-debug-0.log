@@ -1,0 +1,19 @@
+0 verbose cli /Users/xxxhhh/.local/opt/node-v22.23.2-darwin-x64/bin/node /Users/xxxhhh/.npm-global/bin/npm
+1 info using npm@12.2.0
+2 info using node@v22.23.2
+3 silly config load:file:/Users/xxxhhh/.npm-global/lib/node_modules/npm/npmrc
+4 silly config load:file:/Users/xxxhhh/Desktop/Forma/.npmrc
+5 silly config load:file:/Users/xxxhhh/.npmrc
+6 silly config load:file:/Users/xxxhhh/.npm-global/etc/npmrc
+7 verbose title npm view @deepseek-ai/dsh versions
+8 verbose argv "--cache" "./.npm-cache" "view" "@deepseek-ai/dsh" "versions" "--json"
+9 verbose logfile logs-max:10 dir:/Users/xxxhhh/Desktop/Forma/.npm-cache/_logs/2026-12-08T01_25_10_936Z-
+10 verbose logfile /Users/xxxhhh/Desktop/Forma/.npm-cache/_logs/2026-12-08T01_25_10_936Z-debug-0.log
+11 silly logfile done cleaning log files
+12 http fetch GET 200 https://registry.npmjs.org/@deepseek-ai%2fdsh 3674ms (cache revalidated)
+13 verbose cwd /Users/xxxhhh/Desktop/Forma
+14 verbose os Darwin 24.6.0
+15 verbose node v22.23.2
+16 verbose npm  v12.2.0
+17 verbose exit 0
+18 info ok
