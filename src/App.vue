@@ -19,7 +19,7 @@ const importer = useImportStore()
 const showSidebar = computed(() => route.name === 'library')
 
 const libraryViewport = ref<HTMLElement | null>(null)
-const guideViewport = ref<HTMLElement | null>(null)
+const pageViewport = ref<HTMLElement | null>(null)
 
 provide(libraryScrollKey, () => libraryViewport.value)
 
@@ -86,11 +86,11 @@ onBeforeUnmount(() => {
             <RightSidebar />
           </div>
     
-          <div v-else class="guide-frame">
-            <div ref="guideViewport" class="workspace is-full scroll-viewport">
+          <div v-else class="page-frame">
+            <div ref="pageViewport" class="workspace is-full scroll-viewport">
               <RouterView />
             </div>
-            <OverlayScrollbar :target="guideViewport" fixed />
+            <OverlayScrollbar :target="pageViewport" fixed />
           </div>
         </div>
       </div>
@@ -178,7 +178,7 @@ onBeforeUnmount(() => {
   min-height: 0;
 }
 
-.guide-frame {
+.page-frame {
   position: relative;
   height: 100%;
 }
@@ -192,9 +192,9 @@ onBeforeUnmount(() => {
 }
 
 /* Pages that scroll with their own content opt out of the row stretch, so the
-   page's bottom padding stays outside the content instead of inside the box.
-   The editor (`.guide`) keeps the stretch: its panes shrink to fit the view. */
+   page's bottom padding stays outside the content instead of inside the box. */
 .workspace.is-full > .import-page,
+.workspace.is-full > .guide-page,
 .workspace.is-full > .design-page,
 .workspace.is-full > .skill-page,
 .workspace.is-full > .games-page {

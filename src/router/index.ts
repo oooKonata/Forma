@@ -13,7 +13,7 @@ export const router = createRouter({
       path: '/guide',
       name: 'guide',
       component: () => import('@/views/GuideView.vue'),
-      meta: { title: 'Forma — SVG editor' },
+      meta: { title: 'Forma — Guide' },
     },
     {
       path: '/design',

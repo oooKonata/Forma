@@ -39,11 +39,6 @@ const selectedCategoryLabel = computed(() => {
 /** Imported solid artwork is painted by fill, everything else by stroke. */
 const selectedPaint = computed(() => selectedIcon.value?.custom?.paint ?? 'stroke')
 
-/** Reserved for the upcoming AI pass: the icon gets retraced and swapped. */
-const beautifyIcon = (): void => {
-  if (!selectedIcon.value) return
-}
-
 /** Imported icons can be renamed in place; shipped artwork is read-only. */
 const canRename = computed(() => Boolean(selectedIcon.value?.custom))
 const renaming = ref(false)
@@ -79,7 +74,7 @@ const commitRename = (): void => {
 }
 
 /** One pill at a time: whichever action the pointer or focus is on. */
-type PreviewAction = 'copy' | 'download' | 'beautify' | 'delete'
+type PreviewAction = 'copy' | 'download' | 'delete'
 const DEFAULT_ACTION: PreviewAction = 'copy'
 const expandedAction = ref<PreviewAction>(DEFAULT_ACTION)
 
@@ -317,21 +312,6 @@ onBeforeUnmount(() => {
       <button
         type="button"
         class="action-button"
-        :class="{ 'is-expanded': expandedAction === 'beautify' }"
-        :disabled="!selectedIcon"
-        title="Beautify with AI"
-        aria-label="Beautify with AI"
-        @pointerenter="expandAction('beautify', $event)"
-        @focus="expandAction('beautify', $event)"
-        @click="beautifyIcon"
-      >
-        <UiIcon name="Sparkles" :size="16" :stroke-width="2" />
-        <span class="action-label">Beautify</span>
-      </button>
-
-      <button
-        type="button"
-        class="action-button"
         :class="{ 'is-expanded': expandedAction === 'delete' }"
         :disabled="!canDelete"
         :title="canDelete ? 'Delete icon' : 'Only imported icons can be deleted'"
@@ -500,7 +480,7 @@ onBeforeUnmount(() => {
 }
 
 .action-button.is-expanded {
-  width: calc(100% - 132px);
+  width: calc(100% - 88px);
 }
 
 

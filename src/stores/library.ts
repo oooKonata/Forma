@@ -529,24 +529,6 @@ export const useLibraryStore = defineStore('library', () => {
     return true
   }
 
-  const moveCustomIcon = (name: string, categoryId: CustomCategoryId): void => {
-    const target = customCategories.value.find((entry) => entry.id === categoryId)
-    if (!target) return
-
-    customIcons.value = customIcons.value.map((icon) =>
-      icon.name === name && icon.custom
-        ? {
-            ...icon,
-            custom: {
-              ...icon.custom,
-              categoryId,
-              libraryId: target.libraryId,
-            },
-          }
-        : icon,
-    )
-  }
-
   watch(query, (next) => {
     if (next.trim()) {
       activeAnchor.value = 'all'
@@ -690,7 +672,6 @@ export const useLibraryStore = defineStore('library', () => {
     renameCustomIcon,
     deleteCustomIcon,
     deleteLibrary,
-    moveCustomIcon,
   }
 })
 
