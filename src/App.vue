@@ -191,11 +191,11 @@ onBeforeUnmount(() => {
   overscroll-behavior: contain;
 }
 
-/* Pages that scroll with their own content opt out of the row stretch, so the
-   page's bottom padding stays outside the content instead of inside the box. */
+/* The editor is a pinned three-column frame of its own: its columns scroll,
+   not the page, exactly like the library home. */
 .workspace.is-full > .icon-editor-page {
-  align-self: start;
-  min-height: 100%;
+  align-self: stretch;
+  min-height: 0;
 }
 
 .workspace.is-full > .import-page,

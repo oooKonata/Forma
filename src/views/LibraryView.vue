@@ -268,8 +268,9 @@ onBeforeUnmount(() => {
 
 .icon-grid {
   display: grid;
-  /* Fixed cards: the glyph size never changes the card or the column count. */
-  grid-template-columns: repeat(12, var(--card-size, 56px));
+  /* Fixed columns: the glyph size never changes the card or the column count.
+     The 12 tracks fill the padded centre column (760px at the 1416 canvas). */
+  grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: 8px;
   margin: 0;
   padding: 0;

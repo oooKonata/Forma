@@ -3,14 +3,17 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import type { IconNode } from 'lucide'
 import FormSelect from '@/components/FormSelect.vue'
-import StudioCanvas from '@/components/studio/StudioCanvas.vue'
-import StudioToolbar from '@/components/studio/StudioToolbar.vue'
-import IconProperties from '@/components/studio/IconProperties.vue'
+import ColorPicker from '@/components/ColorPicker.vue'
+import OverlayScrollbar from '@/components/OverlayScrollbar.vue'
+import EditCanvas from '@/components/edit/EditCanvas.vue'
+import EditToolbar from '@/components/edit/EditToolbar.vue'
 import UiIcon from '@/components/UiIcon.vue'
+import { PRESET_COLORS, STROKE_MAX, STROKE_MIN, STROKE_STEP } from '@/constants/settings'
 import { useLibraryStore, slugify } from '@/stores/library'
 import { useSettingsStore } from '@/stores/settings'
-import { useStudioStore } from '@/stores/studio'
+import { useEditStore } from '@/stores/edit'
 import { elementsToNodes, nodesToElements } from '@/utils/icon-nodes'
+import { contrastOn } from '@/utils/color'
 import type {
   CustomCategoryId,
   IconPaint,
@@ -20,15 +23,13 @@ import type { ImportWarning } from '@/types/import'
 
 /**
  * One icon editor, shared by /import and /edit (and anything else that needs to
- * edit a 24 × 24 glyph). The geometry lives in the Studio document store, the
+ * edit a 24 × 24 glyph). The geometry lives in the Edit document store, the
  * metadata lives here, and the page only decides what happens on save.
  */
 const props = withDefaults(
   defineProps<{
     initialNodes: IconNode
     paint: IconPaint
-    heading: string
-    subheading?: string
     initialName: string
     initialLibraryId: LibraryId
     initialCategoryId?: CustomCategoryId | null
@@ -41,12 +42,11 @@ const props = withDefaults(
     cancelLabel?: string
   }>(),
   {
-    subheading: '',
     initialCategoryId: null,
     allowBuiltinLibrary: false,
     warnings: () => [],
     ignoreName: null,
-    saveLabel: 'Save icon',
+    saveLabel: 'Save',
     cancelLabel: 'Cancel',
   },
 )
@@ -66,8 +66,12 @@ const emit = defineEmits<{
 
 const library = useLibraryStore()
 const settings = useSettingsStore()
-const editor = useStudioStore()
+const editor = useEditStore()
 const { customCategories, libraries, customLibraries } = storeToRefs(library)
+const { color, paint, strokeWidth, cornerRadius, radiusEditable } = storeToRefs(editor)
+
+/** Fixed scale: resizing a rect must never rescale the radius thumb. */
+const RADIUS_MAX = 10
 
 const name = ref(props.initialName)
 const libraryId = ref<LibraryId>(props.initialLibraryId)
@@ -76,6 +80,60 @@ const creatingLibrary = ref(false)
 const creatingCategory = ref(false)
 const newLibraryLabel = ref('')
 const newCategoryLabel = ref('')
+const libraryInput = ref<HTMLInputElement | null>(null)
+const categoryInput = ref<HTMLInputElement | null>(null)
+
+/** Each column owns its scroller so an overlay thumb can sit on its edge. */
+const propertiesViewport = ref<HTMLElement | null>(null)
+const stageViewport = ref<HTMLElement | null>(null)
+const formViewport = ref<HTMLElement | null>(null)
+
+/** Appearance controls: the library sidebar's exact Color / Stroke UI plus radius. */
+const colorGrid = ref<HTMLElement | null>(null)
+const pickerOpen = ref(false)
+
+const isCustomColor = computed(
+  () => !(PRESET_COLORS as readonly string[]).includes(color.value),
+)
+
+const strokeStyle = computed<Record<string, string>>(() => ({
+  '--progress': `${((strokeWidth.value - STROKE_MIN) / (STROKE_MAX - STROKE_MIN)) * 100}%`,
+}))
+
+const strokeLabel = computed(
+  () => `${Number(strokeWidth.value.toFixed(2))}px`,
+)
+
+const togglePicker = () => {
+  pickerOpen.value = !pickerOpen.value
+}
+
+const closePicker = () => {
+  pickerOpen.value = false
+}
+
+const selectPreset = (preset: string) => {
+  editor.color = preset
+  pickerOpen.value = false
+}
+
+const applyPickerColor = (next: string) => {
+  editor.color = next
+}
+
+const setStrokeFromRange = (event: Event) => {
+  editor.strokeWidth = Number((event.target as HTMLInputElement).value)
+}
+
+const radiusStyle = computed<Record<string, string>>(() => ({
+  '--progress': `${Math.min(100, (cornerRadius.value / RADIUS_MAX) * 100)}%`,
+}))
+
+const radiusLabel = computed(() => `${cornerRadius.value}px`)
+
+const setRadiusFromRange = (event: Event) => {
+  editor.setCornerRadius(Number((event.target as HTMLInputElement).value))
+}
 
 const destinationOptions = computed(() => {
   // Edit normally only targets user libraries. The one exception is a custom
@@ -154,11 +212,13 @@ const selectCategory = (value: string) => {
 const startCreatingLibrary = () => {
   creatingLibrary.value = true
   newLibraryLabel.value = ''
+  nextTick(() => libraryInput.value?.focus())
 }
 
 const startCreatingCategory = () => {
   creatingCategory.value = true
   newCategoryLabel.value = ''
+  nextTick(() => categoryInput.value?.focus())
 }
 
 const commitLibrary = () => {
@@ -243,25 +303,141 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="icon-editor-page" aria-label="Icon editor">
-    <header class="editor-header">
-      <h1 class="head-title">{{ heading }}</h1>
-      <p v-if="subheading" class="head-sub">{{ subheading }}</p>
-    </header>
+    <aside class="editor-column editor-properties" aria-label="Icon style">
+      <div ref="propertiesViewport" class="editor-column__scroll scroll-viewport">
+        <section class="control">
+          <div class="control-head">
+            <span class="control-label">Color</span>
+            <span class="control-value">{{ color.toUpperCase() }}</span>
+          </div>
 
-    <div class="editor-workspace">
-      <aside class="editor-card editor-properties">
-        <IconProperties compact />
-      </aside>
+          <div ref="colorGrid" class="color-grid" role="group" aria-label="Icon color">
+            <button
+              v-for="preset in PRESET_COLORS"
+              :key="preset"
+              type="button"
+              class="swatch"
+              :class="{ 'is-active': color === preset }"
+              :aria-label="`Use color ${preset}`"
+              :aria-pressed="color === preset"
+              :title="preset"
+              @click="selectPreset(preset)"
+            >
+              <span class="swatch-fill" :style="{ backgroundColor: preset }">
+                <UiIcon
+                  v-if="color === preset"
+                  name="Check"
+                  :size="12"
+                  :stroke-width="2.6"
+                  :color="contrastOn(preset)"
+                />
+              </span>
+            </button>
 
-      <main class="editor-card editor-canvas">
-        <div class="canvas-frame">
-          <StudioCanvas />
+            <button
+              type="button"
+              class="swatch swatch-custom"
+              :class="{ 'is-active': isCustomColor, 'is-open': pickerOpen }"
+              title="Custom color"
+              aria-label="Choose a custom color"
+              aria-haspopup="dialog"
+              :aria-expanded="pickerOpen"
+              @click="togglePicker"
+            >
+              <span
+                class="swatch-fill"
+                :class="{ 'is-gradient': !isCustomColor }"
+                :style="isCustomColor ? { backgroundColor: color } : undefined"
+              >
+                <UiIcon
+                  v-if="isCustomColor"
+                  name="Check"
+                  :size="12"
+                  :stroke-width="2.6"
+                  :color="contrastOn(color)"
+                />
+                <UiIcon
+                  v-else
+                  name="Plus"
+                  :size="12"
+                  :stroke-width="2.4"
+                  color="#fffdf7"
+                />
+              </span>
+            </button>
+          </div>
+
+          <ColorPicker
+            v-if="pickerOpen"
+            :model-value="color"
+            :anchor="colorGrid"
+            @update:model-value="applyPickerColor"
+            @close="closePicker"
+          />
+        </section>
+
+        <section v-if="paint === 'stroke'" class="control">
+          <div class="control-head">
+            <label class="control-label" for="editor-stroke-range">Stroke width</label>
+            <output class="control-value" for="editor-stroke-range">
+              {{ strokeLabel }}
+            </output>
+          </div>
+
+          <div class="range-field" :style="strokeStyle">
+            <input
+              id="editor-stroke-range"
+              class="range-input"
+              type="range"
+              :min="STROKE_MIN"
+              :max="STROKE_MAX"
+              :step="STROKE_STEP"
+              :value="strokeWidth"
+              :aria-valuetext="`${strokeLabel} stroke width`"
+              @input="setStrokeFromRange"
+            />
+          </div>
+        </section>
+
+        <section v-if="radiusEditable" class="control">
+          <div class="control-head">
+            <label class="control-label" for="editor-radius-range">Radius</label>
+            <output class="control-value" for="editor-radius-range">
+              {{ radiusLabel }}
+            </output>
+          </div>
+
+          <div class="range-field" :style="radiusStyle">
+            <input
+              id="editor-radius-range"
+              class="range-input"
+              type="range"
+              min="0"
+              :max="RADIUS_MAX"
+              step="0.5"
+              :value="cornerRadius"
+              :aria-valuetext="`${radiusLabel} corner radius`"
+              @input="setRadiusFromRange"
+            />
+          </div>
+        </section>
+      </div>
+      <OverlayScrollbar :target="propertiesViewport" />
+    </aside>
+
+    <section class="editor-stage" aria-label="Canvas">
+      <div ref="stageViewport" class="editor-stage__scroll scroll-viewport">
+        <div class="stage-stack">
+          <EditCanvas />
+          <EditToolbar :show-props="false" />
         </div>
-        <StudioToolbar :show-props="false" />
-      </main>
+      </div>
+      <OverlayScrollbar :target="stageViewport" />
+    </section>
 
-      <aside class="editor-card editor-save">
-        <form class="save-form" @submit.prevent="save">
+    <aside class="editor-column editor-save" aria-label="Save">
+      <form class="save-form" @submit.prevent="save">
+        <div ref="formViewport" class="editor-column__scroll scroll-viewport">
           <ul v-if="warnings.length" class="warnings">
             <li v-for="warning in warnings" :key="warning.code">
               {{ warning.message }}
@@ -284,77 +460,67 @@ onBeforeUnmount(() => {
             </label>
 
             <div class="field">
-              <div class="field-head">
-                <span class="field-label">Library</span>
-                <button
+              <span class="field-label">Library</span>
+
+              <div class="field-row">
+                <FormSelect
                   v-if="!creatingLibrary"
-                  type="button"
-                  class="field-add"
-                  title="New library"
-                  aria-label="New library"
-                  @click="startCreatingLibrary"
-                >
-                  <UiIcon name="Plus" :size="16" />
-                </button>
-              </div>
-
-              <FormSelect
-                v-if="!creatingLibrary"
-                :model-value="libraryId"
-                :options="destinationOptions"
-                label="Library"
-                @update:model-value="selectLibrary"
-              />
-
-              <div v-else class="category-row">
+                  :model-value="libraryId"
+                  :options="destinationOptions"
+                  label="Library"
+                  @update:model-value="selectLibrary"
+                />
                 <input
+                  v-else
+                  ref="libraryInput"
                   v-model="newLibraryLabel"
                   type="text"
                   class="field-input"
                   placeholder="New library name"
-                  autofocus
                   @keydown.enter.prevent="commitLibrary"
                 />
-                <button type="button" class="icon-button" @click="commitLibrary">
-                  <UiIcon name="Check" :size="16" />
+                <button
+                  type="button"
+                  class="field-action"
+                  :class="{ 'is-confirm': creatingLibrary }"
+                  :title="creatingLibrary ? 'Add library' : 'New library'"
+                  :aria-label="creatingLibrary ? 'Add library' : 'New library'"
+                  @click="creatingLibrary ? commitLibrary() : startCreatingLibrary()"
+                >
+                  <UiIcon :name="creatingLibrary ? 'Check' : 'Plus'" :size="16" />
                 </button>
               </div>
             </div>
 
             <div class="field">
-              <div class="field-head">
-                <span class="field-label">Category</span>
-                <button
+              <span class="field-label">Category</span>
+
+              <div class="field-row">
+                <FormSelect
                   v-if="!creatingCategory"
-                  type="button"
-                  class="field-add"
-                  title="New category"
-                  aria-label="New category"
-                  @click="startCreatingCategory"
-                >
-                  <UiIcon name="Plus" :size="16" />
-                </button>
-              </div>
-
-              <FormSelect
-                v-if="!creatingCategory"
-                :model-value="categoryId ?? ''"
-                :options="categoryOptions"
-                label="Category"
-                @update:model-value="selectCategory"
-              />
-
-              <div v-else class="category-row">
+                  :model-value="categoryId ?? ''"
+                  :options="categoryOptions"
+                  label="Category"
+                  @update:model-value="selectCategory"
+                />
                 <input
+                  v-else
+                  ref="categoryInput"
                   v-model="newCategoryLabel"
                   type="text"
                   class="field-input"
                   placeholder="New category name"
-                  autofocus
                   @keydown.enter.prevent="commitCategory"
                 />
-                <button type="button" class="icon-button" @click="commitCategory">
-                  <UiIcon name="Check" :size="16" />
+                <button
+                  type="button"
+                  class="field-action"
+                  :class="{ 'is-confirm': creatingCategory }"
+                  :title="creatingCategory ? 'Add category' : 'New category'"
+                  :aria-label="creatingCategory ? 'Add category' : 'New category'"
+                  @click="creatingCategory ? commitCategory() : startCreatingCategory()"
+                >
+                  <UiIcon :name="creatingCategory ? 'Check' : 'Plus'" :size="16" />
                 </button>
               </div>
             </div>
@@ -368,86 +534,311 @@ onBeforeUnmount(() => {
               {{ saveLabel }}
             </button>
           </div>
-        </form>
-      </aside>
-    </div>
+        </div>
+      </form>
+      <OverlayScrollbar :target="formViewport" />
+    </aside>
   </section>
 </template>
 
 <style scoped>
+/* The editor reuses the library's three-column frame: style controls, work
+   area and inspector, each column pinned and scrolling on its own. */
 .icon-editor-page {
-  width: 100%;
-  padding: 24px 0;
-}
-
-.editor-header {
-  margin-bottom: 24px;
-  padding: 24px 28px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--paper-card);
-}
-
-.head-title {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 550;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
-}
-
-.head-sub {
-  max-width: 760px;
-  margin: 8px 0 0;
-  color: var(--muted);
-  font-size: var(--text-body);
-  line-height: 1.55;
-}
-
-/* Cards across, not columns of a split workspace: 300 / 1fr / 340. */
-.editor-workspace {
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr) 340px;
-  align-items: start;
-  gap: 24px;
+  grid-template-columns:
+    calc(var(--sidebar-width) + var(--workspace-gutter))
+    minmax(0, 1fr)
+    calc(var(--sidebar-width) + var(--workspace-gutter));
+  height: 100%;
+  min-height: 0;
 }
 
-.editor-card {
-  min-width: 0;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--paper-card);
-}
-
-.editor-properties {
-  padding: 20px;
-}
-
-.editor-canvas {
+.editor-column {
+  position: relative;
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+.editor-column__scroll {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* The viewport scrolls; it must never squeeze its content into the column. */
+.editor-column__scroll > * {
+  flex: 0 0 auto;
+}
+
+/* The gutter on the divider side keeps the controls off the hairline; the
+   overlay thumb rides the outer edge, exactly like the library sidebars. */
+.editor-properties .editor-column__scroll {
+  gap: 24px;
+  padding: 24px var(--workspace-gutter) 24px 0;
+}
+
+/* Appearance controls copied from the library sidebar: same labels, same
+   36px swatch grid, same progress-rail sliders. */
+.control {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.control-head {
+  display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 20px;
+  justify-content: space-between;
+  height: 20px;
+  gap: 12px;
+  line-height: 20px;
 }
 
-.canvas-frame {
-  width: min(600px, 100%);
+.control-label {
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-body);
+  font-weight: 600;
+  letter-spacing: 0;
 }
 
-.editor-canvas :deep(.studio-toolbar) {
-  width: min(600px, 100%);
+.control-value {
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
 }
 
-.editor-save {
-  padding: 24px;
+.color-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 36px);
+  gap: 8px;
+}
+
+.swatch {
+  position: relative;
+  display: grid;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+.swatch::before {
+  position: absolute;
+  inset: 0;
+  border: 1px solid transparent;
+  border-radius: inherit;
+  content: '';
+  pointer-events: none;
+  transition: border-color 150ms ease;
+}
+
+.swatch:hover::before {
+  border-color: var(--line);
+}
+
+.swatch.is-active::before {
+  border-color: var(--line-strong);
+}
+
+.swatch-fill {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  width: 24px;
+  height: 24px;
+  margin: auto;
+  place-items: center;
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.08),
+    0 1px 2px rgba(27, 26, 22, 0.06);
+}
+
+.swatch-fill.is-gradient {
+  background: conic-gradient(
+    from 210deg,
+    #f05a35,
+    #c98918,
+    #3f7a58,
+    #0e8b8b,
+    #2d5bff,
+    #7652c9,
+    #d63f70,
+    #f05a35
+  );
+}
+
+.swatch-custom {
+  overflow: hidden;
+}
+
+.swatch-custom.is-open::before {
+  border-color: var(--line-strong);
+}
+
+.range-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 20px;
+}
+
+/* The rail is one thumb width shorter than the input, so at either extreme
+   its end sits on the thumb's centre while the thumb stays flush with the
+   panel edge. The native track is transparent and keeps the full travel. */
+.range-field::before {
+  position: absolute;
+  top: 0;
+  right: 8px;
+  bottom: 0;
+  left: 8px;
+  height: 2px;
+  margin-block: auto;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--ink) 0 var(--progress),
+    var(--line) var(--progress) 100%
+  );
+  content: '';
+  pointer-events: none;
+}
+
+.range-input {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.range-input::-webkit-slider-runnable-track {
+  height: 16px;
+  border-radius: 999px;
+  background: transparent;
+}
+
+.range-input::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  appearance: none;
+  border: 1.5px solid var(--ink);
+  border-radius: 50%;
+  background: var(--paper-card);
+  box-shadow: 0 1px 3px rgba(27, 26, 22, 0.12);
+  transition: box-shadow 140ms ease;
+}
+
+.range-input:hover::-webkit-slider-thumb {
+  box-shadow:
+    inset 0 0 0 2px rgba(27, 26, 22, 0.1),
+    0 1px 3px rgba(27, 26, 22, 0.12);
+}
+
+.range-input::-moz-range-track {
+  height: 16px;
+  border-radius: 999px;
+  background: transparent;
+}
+
+.range-input::-moz-range-progress {
+  height: 2px;
+  border-radius: 999px;
+  background: transparent;
+}
+
+.range-input::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--ink);
+  border-radius: 50%;
+  background: var(--paper-card);
+}
+
+/* The viewport owns the gutter: 24px on the top and left only. Its gap is
+   zero because the warnings and the footer space themselves with margins. */
+.editor-save .editor-column__scroll {
+  gap: 0;
+  padding: 24px 0 0 var(--workspace-gutter);
+}
+
+.editor-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* The same hairlines the library draws on its middle column's edges. */
+.editor-stage::before,
+.editor-stage::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(27, 26, 22, 0.05);
+  pointer-events: none;
+}
+
+.editor-stage::before {
+  left: 0;
+}
+
+.editor-stage::after {
+  right: 0;
+}
+
+.editor-stage__scroll {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* The stage's 24px frame; the canvas and toolbar fill whatever is left. */
+.stage-stack {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  padding: 24px var(--workspace-gutter) 0;
 }
 
 .save-form {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  gap: 16px;
   min-width: 0;
+  min-height: 0;
+  /* No horizontal padding here: the scroll viewport owns the left gutter. */
 }
 
 .field-stack {
@@ -461,7 +852,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 6px;
   width: 100%;
-  margin: 0;
+  margin: 0 0 12px;
   padding: 12px 14px;
   border-radius: 8px;
   background: color-mix(in srgb, var(--accent) 7%, transparent);
@@ -477,40 +868,14 @@ onBeforeUnmount(() => {
   gap: 8px;
 }
 
-.field-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 20px;
-}
-
 .field-label {
   display: block;
-  min-height: 20px;
+  min-height: 16px;
   color: var(--muted);
   font-family: var(--font-ui);
   font-size: var(--text-small);
-  line-height: 20px;
+  line-height: 16px;
   letter-spacing: 0;
-}
-
-.field-add {
-  display: grid;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  place-items: center;
-  line-height: 0;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-}
-
-.field-add:hover {
-  background: var(--hover-fill);
-  color: var(--ink);
 }
 
 .field-error {
@@ -524,22 +889,30 @@ onBeforeUnmount(() => {
 .field-input {
   width: 100%;
   height: 36px;
-  padding: 0 7px 0 11px;
+  padding: 0 12px 0 11px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--paper-card);
   color: var(--ink);
   font-family: inherit;
   font-size: var(--text-body);
+  /* Match the height so single-line text stays vertically centred. */
+  line-height: 36px;
   transition:
     border-color 160ms ease,
     background-color 160ms ease,
     box-shadow 160ms ease;
 }
 
-.field-input:hover,
+.field-input:hover {
+  border-color: var(--ink);
+  background: var(--paper-raised);
+}
+
+/* Ant-style states with the ink theme: black border on hover; black border
+   plus the search field's quiet ring while focused. */
 .field-input:focus {
-  border-color: var(--line-strong);
+  border-color: var(--ink);
   background: var(--paper-raised);
   outline: none;
   box-shadow: 0 0 0 3px rgba(27, 26, 22, 0.04);
@@ -550,27 +923,47 @@ onBeforeUnmount(() => {
   border-color: var(--accent);
 }
 
-.category-row {
+.field-row {
   display: flex;
+  align-items: center;
   gap: 8px;
 }
 
-.icon-button {
+.field-row .field-input {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+}
+
+/* The same bordered square as the old confirm button, with the caret's quiet
+   plus so "New library" and "Add library" read as one control. */
+.field-action {
   display: grid;
   flex: 0 0 auto;
   width: 36px;
   height: 36px;
+  padding: 0;
   place-items: center;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--paper-card);
-  color: var(--ink);
+  color: var(--muted);
   cursor: pointer;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    color 160ms ease;
 }
 
-.icon-button:hover {
+.field-action:hover {
   border-color: var(--line-strong);
   background: var(--paper-raised);
+  color: var(--ink);
+}
+
+/* In create mode the action confirms: the same button becomes a check. */
+.field-action.is-confirm {
+  color: var(--ink);
 }
 
 .ghost,
@@ -614,11 +1007,13 @@ onBeforeUnmount(() => {
   opacity: 0.4;
 }
 
+/* The save/cancel row follows the fields; 20px above the buttons. */
 .form-actions {
   display: grid;
+  flex: 0 0 auto;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
-  margin-top: 4px;
+  padding: 20px 0 24px;
 }
 
 .form-actions .ghost,

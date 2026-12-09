@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import UiIcon from '@/components/UiIcon.vue'
 
 /**
@@ -24,6 +24,36 @@ const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 const open = ref(false)
 const trigger = ref<HTMLButtonElement | null>(null)
 const menu = ref<HTMLElement | null>(null)
+const menuStyle = ref<Record<string, string>>({})
+const positioned = ref(false)
+
+/**
+ * The menu lives on the body, so the editor column's scroll clipping cannot
+ * trim its shadow. It is fixed to the trigger and flips up when the field sits
+ * too low in the viewport.
+ */
+const updateMenu = () => {
+  const field = trigger.value
+  if (!field) return
+  const rect = field.getBoundingClientRect()
+  const gap = 4
+  const edge = 8
+  const height = menu.value?.offsetHeight ?? 0
+  let top = rect.bottom + gap
+  if (height && top + height > window.innerHeight - edge) {
+    const above = rect.top - gap - height
+    top = above >= edge ? above : Math.max(edge, window.innerHeight - edge - height)
+  }
+  const left = Math.min(
+    Math.max(edge, rect.left),
+    Math.max(edge, window.innerWidth - edge - rect.width),
+  )
+  menuStyle.value = {
+    top: `${top}px`,
+    left: `${left}px`,
+    width: `${rect.width}px`,
+  }
+}
 
 const selected = computed(
   () => props.options.find((option) => option.value === props.modelValue) ?? props.options[0],
@@ -64,19 +94,32 @@ const onKeydown = (event: KeyboardEvent) => {
   }
 }
 
-watch(open, (value) => {
+watch(open, async (value) => {
   if (value) {
     document.addEventListener('pointerdown', onPointerDown, true)
     document.addEventListener('keydown', onKeydown)
+    window.addEventListener('scroll', updateMenu, true)
+    window.addEventListener('resize', updateMenu)
+    positioned.value = false
+    await nextTick()
+    if (!open.value) return
+    updateMenu()
+    positioned.value = true
   } else {
     document.removeEventListener('pointerdown', onPointerDown, true)
     document.removeEventListener('keydown', onKeydown)
+    window.removeEventListener('scroll', updateMenu, true)
+    window.removeEventListener('resize', updateMenu)
+    positioned.value = false
+    menuStyle.value = {}
   }
 })
 
 onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', onPointerDown, true)
   document.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('scroll', updateMenu, true)
+  window.removeEventListener('resize', updateMenu)
 })
 </script>
 
@@ -96,20 +139,30 @@ onBeforeUnmount(() => {
       <UiIcon name="ChevronDown" :size="16" class="select-caret" />
     </button>
 
-    <div v-if="open" ref="menu" class="select-menu" role="listbox" :aria-label="label">
-      <button
-        v-for="option in options"
-        :key="option.value"
-        type="button"
-        class="select-option"
-        :class="{ 'is-selected': option.value === modelValue }"
-        role="option"
-        :aria-selected="option.value === modelValue"
-        @click="choose(option.value)"
+    <Teleport to="body">
+      <div
+        v-if="open"
+        ref="menu"
+        class="select-menu"
+        :class="{ 'is-positioned': positioned }"
+        :style="menuStyle"
+        role="listbox"
+        :aria-label="label"
       >
-        {{ option.label }}
-      </button>
-    </div>
+        <button
+          v-for="option in options"
+          :key="option.value"
+          type="button"
+          class="select-option"
+          :class="{ 'is-selected': option.value === modelValue }"
+          role="option"
+          :aria-selected="option.value === modelValue"
+          @click="choose(option.value)"
+        >
+          {{ option.label }}
+        </button>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -145,9 +198,19 @@ onBeforeUnmount(() => {
 .select-trigger.is-open,
 .select-trigger:hover,
 .select-trigger:focus {
-  border-color: var(--line-strong);
   background: var(--paper-raised);
   outline: none;
+}
+
+/* Ant-style states with the ink theme: black border on hover, black border
+   plus the search field's quiet ring while focused or open. */
+.select-trigger:hover {
+  border-color: var(--ink);
+}
+
+.select-trigger.is-open,
+.select-trigger:focus {
+  border-color: var(--ink);
   box-shadow: 0 0 0 3px rgba(27, 26, 22, 0.04);
 }
 
@@ -157,6 +220,7 @@ onBeforeUnmount(() => {
 
 .select-value {
   overflow: hidden;
+  line-height: 36px;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -172,17 +236,21 @@ onBeforeUnmount(() => {
 }
 
 .select-menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  left: 0;
-  z-index: 30;
+  position: fixed;
+  z-index: 1000;
   display: flex;
   flex-direction: column;
+  max-height: 280px;
   padding: 4px;
+  overflow-y: auto;
   border-radius: 8px;
   background: var(--paper-card);
   box-shadow: 0 10px 24px rgba(27, 26, 22, 0.08);
+  visibility: hidden;
+}
+
+.select-menu.is-positioned {
+  visibility: visible;
 }
 
 .select-option {

@@ -323,7 +323,7 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
         <div class="spec-block">
           <h3 class="spec-subtitle">Search</h3>
           <div class="demo-search">
-            <UiIcon name="Search" :size="16" :stroke-width="1.9" />
+            <UiIcon name="Search" :size="16" :stroke-width="2" />
             <span class="demo-search-text">Search icons</span>
             <kbd class="demo-kbd">/</kbd>
           </div>

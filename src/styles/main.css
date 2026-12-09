@@ -29,7 +29,7 @@
   --text-heading: 20px;
   /* Layout: sidebars are sized by the 6-column colour grid (6 × 36px + 5 × 8px). */
   --sidebar-width: 256px;
-  /* Fixed icon card; the glyph inside never resizes the card. */
+  /* Fixed icon card: 12 × 56 + 11 × 8 gaps = 760 inside the 24px gutters. */
   --card-size: 56px;
   --workspace-gap: 32px;
   /* Filter column to grid: a 24px band carrying the rule, then the other half.
@@ -39,7 +39,7 @@
   --workspace-divider: 48px;
   --workspace-padding: 24px;
   --workspace-min: 1024px;
-  /* 12 cards × 56px + 11 gaps × 8px = 760 library, the fixed centre column. */
+  /* Middle column 808; 24px gutters leave 760 for the 12 × 56 grid. */
   --library-width: 808px;   /* 版心 1416 减去两列 280 与两侧 24 内边距后的中栏定宽 */
   /* Page templates: A = three fixed columns, B = preview page, C = centre only. */
   --page-center: 808px;     /* C: one centred column, same width as the library */

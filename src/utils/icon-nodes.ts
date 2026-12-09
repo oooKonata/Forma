@@ -69,7 +69,7 @@ function pointsToCommands(raw: string, close: boolean): PathCommand[] {
 
 /**
  * Turns catalogue nodes (`IconNode`) into the mutable element model used by the
- * Studio canvas. Built-in Lucide icons and freshly imported SVGs both enter the
+ * Edit canvas. Built-in Lucide icons and freshly imported SVGs both enter the
  * editor through this single seam.
  */
 export function nodesToElements(nodes: IconNode): EditorElement[] {

@@ -112,7 +112,7 @@ onBeforeUnmount(() =>
         @submit.prevent
       >
         <span class="search-glyph" aria-hidden="true">
-          <UiIcon name="Search" :size="16" :stroke-width="1.9" />
+          <UiIcon name="Search" :size="16" :stroke-width="2" />
         </span>
 
         <input

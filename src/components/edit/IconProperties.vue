@@ -9,12 +9,12 @@ import {
   STROKE_MIN,
   STROKE_STEP,
 } from '@/constants/settings'
-import { useStudioStore } from '@/stores/studio'
+import { useEditStore } from '@/stores/edit'
 import { contrastOn } from '@/utils/color'
 
 withDefaults(defineProps<{ compact?: boolean }>(), { compact: false })
 
-const editor = useStudioStore()
+const editor = useEditStore()
 const {
   color,
   cornerRadius,

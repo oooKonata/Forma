@@ -22,14 +22,14 @@ import type { IconPaint } from '@/types/icon'
 
 const CANVAS = 24
 const HISTORY_LIMIT = 60
-const MAX_RADIUS = 12
+const MAX_RADIUS = 10
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 
 /** Rounds to half units so the radius slider stays predictable. */
 const roundHalf = (value: number): number => Math.round(value * 2) / 2
 
-export const useStudioStore = defineStore('studio', () => {
+export const useEditStore = defineStore('edit', () => {
   const elements = ref<EditorElement[]>([])
   const selectedId = ref<string | null>(null)
   const selectedAnchorId = ref<string | null>(null)
@@ -101,7 +101,7 @@ export const useStudioStore = defineStore('studio', () => {
     future.value = []
   }
 
-  /** Blank document: Studio always opens empty. */
+  /** Blank document: Edit always opens empty. */
   const reset = (): void => {
     load([])
   }

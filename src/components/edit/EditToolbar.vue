@@ -3,12 +3,12 @@ import { ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import UiIcon from '@/components/UiIcon.vue'
 import ColorPicker from '@/components/ColorPicker.vue'
-import { useStudioStore } from '@/stores/studio'
+import { useEditStore } from '@/stores/edit'
 import type { EditorTool } from '@/types/editor'
 
 withDefaults(defineProps<{ showProps?: boolean }>(), { showProps: true })
 
-const store = useStudioStore()
+const store = useEditStore()
 const {
   tool,
   strokeWidth,
@@ -54,7 +54,7 @@ const display = (value: number): string =>
 </script>
 
 <template>
-  <div class="studio-toolbar">
+  <div class="edit-toolbar">
     <div class="toolbar-row toolbar-tools">
       <div class="tool-cluster" role="toolbar" aria-label="Tools">
         <button
@@ -67,7 +67,7 @@ const display = (value: number): string =>
           :aria-pressed="tool === entry.id"
           @click="setTool(entry.id)"
         >
-          <UiIcon :name="entry.icon" :size="16" :stroke-width="1.9" />
+          <UiIcon :name="entry.icon" :size="16" :stroke-width="2" />
         </button>
       </div>
 
@@ -81,7 +81,7 @@ const display = (value: number): string =>
           :disabled="!canUndo"
           @click="store.undo()"
         >
-          <UiIcon name="Undo2" :size="15" :stroke-width="1.9" />
+          <UiIcon name="Undo2" :size="16" :stroke-width="2" />
         </button>
         <button
           type="button"
@@ -90,7 +90,7 @@ const display = (value: number): string =>
           :disabled="!canRedo"
           @click="store.redo()"
         >
-          <UiIcon name="Redo2" :size="15" :stroke-width="1.9" />
+          <UiIcon name="Redo2" :size="16" :stroke-width="2" />
         </button>
         <button
           type="button"
@@ -99,7 +99,7 @@ const display = (value: number): string =>
           :disabled="!selected"
           @click="store.duplicateSelected()"
         >
-          <UiIcon name="CopyPlus" :size="15" :stroke-width="1.9" />
+          <UiIcon name="CopyPlus" :size="16" :stroke-width="2" />
         </button>
         <button
           type="button"
@@ -108,7 +108,7 @@ const display = (value: number): string =>
           :disabled="!selected"
           @click="store.removeSelected()"
         >
-          <UiIcon name="Trash2" :size="15" :stroke-width="1.9" />
+          <UiIcon name="Trash2" :size="16" :stroke-width="2" />
         </button>
         <button
           type="button"
@@ -117,7 +117,7 @@ const display = (value: number): string =>
           :disabled="!elements.length"
           @click="store.clearAll()"
         >
-          <UiIcon name="Eraser" :size="15" :stroke-width="1.9" />
+          <UiIcon name="Eraser" :size="16" :stroke-width="2" />
         </button>
       </div>
 
@@ -132,7 +132,7 @@ const display = (value: number): string =>
           :aria-pressed="showGrid"
           @click="showGrid = !showGrid"
         >
-          <UiIcon name="Grid3x3" :size="15" :stroke-width="1.9" />
+          <UiIcon name="Grid2X2" :size="16" :stroke-width="2" />
         </button>
         <button
           type="button"
@@ -142,7 +142,7 @@ const display = (value: number): string =>
           :aria-pressed="snap"
           @click="snap = !snap"
         >
-          <UiIcon name="Magnet" :size="15" :stroke-width="1.9" />
+          <UiIcon name="Magnet" :size="16" :stroke-width="2" />
         </button>
       </div>
     </div>
@@ -204,9 +204,9 @@ const display = (value: number): string =>
 </template>
 
 <style scoped>
-.studio-toolbar {
+.edit-toolbar {
   width: 100%;
-  padding: 10px 12px;
+  padding: 11px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--paper-card);
@@ -228,7 +228,7 @@ const display = (value: number): string =>
 .tool-cluster {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 8px;
 }
 
 .tool-button {

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
-import StudioElement from './StudioElement.vue'
-import { useStudioStore } from '@/stores/studio'
+import EditElement from './EditElement.vue'
+import { useEditStore } from '@/stores/edit'
 import type {
   CircleElement,
   EditorAnchor,
@@ -52,7 +52,7 @@ interface PenDrag {
 
 type Drag = AnchorDrag | DrawDrag | MoveDrag | PenDrag
 
-const store = useStudioStore()
+const store = useEditStore()
 const {
   elements,
   selected,
@@ -878,7 +878,7 @@ const elementClass = (id: string): string => {
 <template>
   <div
     ref="stage"
-    class="studio-canvas"
+    class="edit-canvas"
     :class="`tool-${tool}`"
     @pointerdown="onPointerDown"
     @pointermove="onPointerMove"
@@ -890,9 +890,9 @@ const elementClass = (id: string): string => {
   >
     <svg
       ref="svg"
-      class="studio-svg"
+      class="edit-svg"
       viewBox="0 0 24 24"
-      aria-label="Studio canvas, 24 by 24 units"
+      aria-label="Edit canvas, 24 by 24 units"
     >
       <rect class="canvas-bg" x="0" y="0" width="24" height="24" />
       <path
@@ -923,16 +923,16 @@ const elementClass = (id: string): string => {
           '--stroke-width': paint === 'fill' ? 0 : strokeWidth,
         }"
       >
-        <StudioElement
+        <EditElement
           :element="element"
           class="hit-area"
           :stroke-width="screen(10)"
         />
-        <StudioElement :element="element" />
+        <EditElement :element="element" />
       </g>
 
       <g v-if="draft" class="draft">
-        <StudioElement :element="draft" />
+        <EditElement :element="draft" />
       </g>
 
       <g v-if="tool === 'pen' && penPoints.length" class="pen-draft">
@@ -970,10 +970,10 @@ const elementClass = (id: string): string => {
 
       <g v-if="bounds && selected?.kind !== 'path'" class="selection-box">
         <rect
-          :x="bounds.x - screen(4)"
-          :y="bounds.y - screen(4)"
-          :width="bounds.width + screen(8)"
-          :height="bounds.height + screen(8)"
+          :x="bounds.x"
+          :y="bounds.y"
+          :width="bounds.width"
+          :height="bounds.height"
           :style="{
             strokeWidth: screen(1),
             strokeDasharray: `${screen(4)} ${screen(4)}`,
@@ -1038,7 +1038,7 @@ const elementClass = (id: string): string => {
 </template>
 
 <style scoped>
-.studio-canvas {
+.edit-canvas {
   position: relative;
   display: grid;
   place-items: center;
@@ -1059,7 +1059,7 @@ const elementClass = (id: string): string => {
   cursor: crosshair;
 }
 
-.studio-svg {
+.edit-svg {
   display: block;
   width: 100%;
   height: 100%;
