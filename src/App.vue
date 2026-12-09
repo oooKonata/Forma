@@ -193,11 +193,15 @@ onBeforeUnmount(() => {
 
 /* Pages that scroll with their own content opt out of the row stretch, so the
    page's bottom padding stays outside the content instead of inside the box. */
+.workspace.is-full > .icon-editor-page {
+  align-self: start;
+  min-height: 100%;
+}
+
 .workspace.is-full > .import-page,
 .workspace.is-full > .guide-page,
 .workspace.is-full > .design-page,
-.workspace.is-full > .skill-page,
-.workspace.is-full > .games-page {
+.workspace.is-full > .skill-page {
   align-self: start;
   min-height: 100%;
 }

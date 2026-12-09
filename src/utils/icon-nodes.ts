@@ -1,0 +1,210 @@
+import type { IconNode } from 'lucide'
+import type {
+  CircleElement,
+  EditorElement,
+  LineElement,
+  PathCommand,
+  PathElement,
+  RectElement,
+} from '@/types/editor'
+import {
+  arcToCubics,
+  linesToCubics,
+  commandsToD,
+  formatNumber,
+  parsePath,
+} from '@/utils/svg-path'
+import { createElementId } from '@/utils/svg-document'
+
+const num = formatNumber
+
+const attrNumber = (
+  attrs: Record<string, string | number | undefined>,
+  name: string,
+  fallback = 0,
+): number => {
+  const raw = attrs[name]
+  if (raw === undefined || raw === null || raw === '') return fallback
+  const value = Number.parseFloat(String(raw))
+  return Number.isFinite(value) ? value : fallback
+}
+
+const attrText = (
+  attrs: Record<string, string | number | undefined>,
+  name: string,
+): string => {
+  const raw = attrs[name]
+  return raw === undefined || raw === null ? '' : String(raw)
+}
+
+/** SVG's arc approximation constant for a quarter ellipse. */
+const KAPPA = 0.5522847498307936
+
+function ellipseCommands(cx: number, cy: number, rx: number, ry: number): PathCommand[] {
+  const ox = rx * KAPPA
+  const oy = ry * KAPPA
+  return [
+    { type: 'M', params: [cx - rx, cy] },
+    { type: 'C', params: [cx - rx, cy - oy, cx - ox, cy - ry, cx, cy - ry] },
+    { type: 'C', params: [cx + ox, cy - ry, cx + rx, cy - oy, cx + rx, cy] },
+    { type: 'C', params: [cx + rx, cy + oy, cx + ox, cy + ry, cx, cy + ry] },
+    { type: 'C', params: [cx - ox, cy + ry, cx - rx, cy + oy, cx - rx, cy] },
+    { type: 'Z', params: [] },
+  ]
+}
+
+function pointsToCommands(raw: string, close: boolean): PathCommand[] {
+  const numbers =
+    raw.match(/-?\d*\.?\d+(?:[eE][-+]?\d+)?/g)?.map(Number) ?? []
+  const commands: PathCommand[] = []
+  for (let i = 0; i + 1 < numbers.length; i += 2) {
+    commands.push({
+      type: i === 0 ? 'M' : 'L',
+      params: [numbers[i] ?? 0, numbers[i + 1] ?? 0],
+    })
+  }
+  if (close && commands.length) commands.push({ type: 'Z', params: [] })
+  return commands
+}
+
+/**
+ * Turns catalogue nodes (`IconNode`) into the mutable element model used by the
+ * Studio canvas. Built-in Lucide icons and freshly imported SVGs both enter the
+ * editor through this single seam.
+ */
+export function nodesToElements(nodes: IconNode): EditorElement[] {
+  const elements: EditorElement[] = []
+
+  for (const [tag, rawAttrs] of nodes) {
+    const attrs = rawAttrs as Record<string, string | number | undefined>
+    const id = createElementId('n')
+
+    if (tag === 'path') {
+      // Arcs become cubics so every bend exposes Bézier handles.
+      const commands = linesToCubics(arcToCubics(parsePath(attrText(attrs, 'd'))))
+      if (!commands.length) continue
+      const rule = attrText(attrs, 'fill-rule')
+      const element: PathElement = { id, kind: 'path', commands }
+      if (rule === 'evenodd' || rule === 'nonzero') element.fillRule = rule
+      elements.push(element)
+      continue
+    }
+
+    if (tag === 'circle') {
+      const r = attrNumber(attrs, 'r')
+      if (r <= 0) continue
+      const element: CircleElement = {
+        id,
+        kind: 'circle',
+        cx: attrNumber(attrs, 'cx'),
+        cy: attrNumber(attrs, 'cy'),
+        r,
+      }
+      elements.push(element)
+      continue
+    }
+
+    if (tag === 'ellipse') {
+      const rx = attrNumber(attrs, 'rx')
+      const ry = attrNumber(attrs, 'ry')
+      if (rx <= 0 || ry <= 0) continue
+      elements.push({
+        id,
+        kind: 'path',
+        commands: ellipseCommands(
+          attrNumber(attrs, 'cx'),
+          attrNumber(attrs, 'cy'),
+          rx,
+          ry,
+        ),
+      })
+      continue
+    }
+
+    if (tag === 'rect') {
+      const width = attrNumber(attrs, 'width')
+      const height = attrNumber(attrs, 'height')
+      if (width <= 0 || height <= 0) continue
+      const element: RectElement = {
+        id,
+        kind: 'rect',
+        x: attrNumber(attrs, 'x'),
+        y: attrNumber(attrs, 'y'),
+        width,
+        height,
+        rx: attrNumber(attrs, 'rx', attrNumber(attrs, 'ry')),
+      }
+      elements.push(element)
+      continue
+    }
+
+    if (tag === 'line') {
+      const element: LineElement = {
+        id,
+        kind: 'line',
+        x1: attrNumber(attrs, 'x1'),
+        y1: attrNumber(attrs, 'y1'),
+        x2: attrNumber(attrs, 'x2'),
+        y2: attrNumber(attrs, 'y2'),
+      }
+      elements.push(element)
+      continue
+    }
+
+    if (tag === 'polyline' || tag === 'polygon') {
+      const commands = pointsToCommands(
+        attrText(attrs, 'points'),
+        tag === 'polygon',
+      )
+      if (commands.length) elements.push({ id, kind: 'path', commands })
+    }
+  }
+
+  return elements
+}
+
+/** The inverse seam: editor geometry back to the catalogue's icon nodes. */
+export function elementsToNodes(elements: EditorElement[]): IconNode {
+  return elements.map((element) => {
+    switch (element.kind) {
+      case 'path': {
+        const attrs: Record<string, string> = {
+          d: commandsToD(element.commands),
+        }
+        if (element.fillRule === 'evenodd') attrs['fill-rule'] = 'evenodd'
+        return ['path', attrs] as IconNode[number]
+      }
+      case 'circle':
+        return [
+          'circle',
+          {
+            cx: num(element.cx),
+            cy: num(element.cy),
+            r: num(element.r),
+          },
+        ] as IconNode[number]
+      case 'rect': {
+        const attrs: Record<string, string> = {
+          x: num(element.x),
+          y: num(element.y),
+          width: num(element.width),
+          height: num(element.height),
+        }
+        if (element.rx) attrs.rx = num(element.rx)
+        return ['rect', attrs] as IconNode[number]
+      }
+      case 'line':
+        return [
+          'line',
+          {
+            x1: num(element.x1),
+            y1: num(element.y1),
+            x2: num(element.x2),
+            y2: num(element.y2),
+          },
+        ] as IconNode[number]
+      default:
+        return ['path', { d: '' }] as IconNode[number]
+    }
+  })
+}

@@ -15,7 +15,6 @@ const NAV_TABS: { label: string; to?: string; name?: string }[] = [
   { label: 'Guide', to: '/guide', name: 'guide' },
   { label: 'Design', to: '/design', name: 'design' },
   { label: 'Skill', to: '/skill', name: 'skill' },
-  { label: 'Games', to: '/games', name: 'games' },
   { label: 'Resource' },
   { label: 'MCP' },
   { label: 'Fonts' },

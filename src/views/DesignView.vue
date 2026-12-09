@@ -18,185 +18,119 @@ const demoCategories = [
 ]
 
 /**
- * Living design spec. Everything on this page is rendered with the same tokens
- * and sizes the app itself uses, so it doubles as a regression check: if a
- * specimen here stops matching the product, one of the two has drifted.
- *
- * Keep it in step with `.dsh/skills/forma-design-system/SKILL.md` — the two are
- * the written and the drawn copy of the same rules.
+ * A visual reference, not a token sheet. Every specimen is drawn with the
+ * product's own components and sizes, so the page is both the drawing and the
+ * regression check. Labels stay short: the example is the specification.
  */
 
-type Swatch = { name: string; token: string; value: string; note: string }
+type Swatch = { name: string; token?: string; value?: string; note: string }
 
 const coreColours: Swatch[] = [
-  { name: 'Paper', token: '--paper', value: '#F7F5EF', note: 'App background' },
-  {
-    name: 'Card',
-    token: '--paper-card',
-    value: '#FCFBF7',
-    note: 'Panels, buttons, tiles',
-  },
-  {
-    name: 'Raised',
-    token: '--paper-raised',
-    value: '#FFFEFA',
-    note: 'Hover on fields and cards',
-  },
-  { name: 'Ink', token: '--ink', value: '#1B1A16', note: 'Text and icon strokes' },
-  { name: 'Muted', token: '--muted', value: '#807C71', note: 'Secondary text' },
-  { name: 'Line', token: '--line', value: '#E3DDD1', note: 'Borders, dividers' },
-  {
-    name: 'Line strong',
-    token: '--line-strong',
-    value: '#CBC5B8',
-    note: 'Hover borders, active rings',
-  },
+  { name: 'Paper', token: '--paper', note: 'Page ground' },
+  { name: 'Card', token: '--paper-card', note: 'Panels and tiles' },
+  { name: 'Raised', token: '--paper-raised', note: 'Hover and focus' },
+  { name: 'Ink', token: '--ink', note: 'Text and strokes' },
+  { name: 'Muted', token: '--muted', note: 'Secondary text' },
+  { name: 'Line', token: '--line', note: 'Borders and dividers' },
+  { name: 'Line strong', token: '--line-strong', note: 'Hover and active rings' },
 ]
 
 const supportColours: Swatch[] = [
-  {
-    name: 'Accent',
-    token: '--accent',
-    value: '#FF5A36',
-    note: 'Primary action, selection',
-  },
-  {
-    name: 'Accent press',
-    token: '--accent-press',
-    value: '#EF4A25',
-    note: 'Primary hover',
-  },
-  { name: 'Cream', token: '--cream', value: '#F8F5ED', note: 'Text on accent' },
-  {
-    name: 'Tooltip',
-    token: '--tooltip-bg',
-    value: '#0A0A0A',
-    note: 'Hover labels (white text)',
-  },
-  {
-    name: 'Hover fill',
-    token: '--hover-fill',
-    value: 'rgba(27,26,22,0.045)',
-    note: 'Rows and menu hover',
-  },
-  {
-    name: 'Thumb',
-    token: '—',
-    value: 'rgba(27,26,22,0.18)',
-    note: 'Scrollbar thumb',
-  },
+  { name: 'Accent', token: '--accent', note: 'Primary action, selection' },
+  { name: 'Accent press', token: '--accent-press', note: 'Primary hover' },
+  { name: 'Cream', token: '--cream', note: 'Text on accent' },
+  { name: 'Tooltip', token: '--tooltip-bg', note: 'Hover labels' },
+  { name: 'Hover fill', token: '--hover-fill', note: 'Rows and menus' },
+  { name: 'Thumb', value: 'rgba(27,26,22,0.18)', note: 'Scrollbar thumb' },
 ]
 
 type TypeRow = {
-  token: string
-  px: string
-  weight: string
-  line: string
   sample: string
   note: string
+  size: number
+  weight: number
+  line: number
   serif?: boolean
   mono?: boolean
 }
 
 const typeScale: TypeRow[] = [
-  {
-    token: '--text-caption',
-    px: '10',
-    weight: '400',
-    line: '12',
-    sample: 'Caption',
-    note: 'Counters, keyboard hints — the floor',
-  },
-  {
-    token: '--text-small',
-    px: '12',
-    weight: '450',
-    line: '16',
-    sample: 'Small',
-    note: 'Field labels, tags, anchors, sidebar meta',
-  },
-  {
-    token: '--text-body',
-    px: '14',
-    weight: '400',
-    line: '20',
-    sample: 'Body',
-    note: 'Controls, navigation, paragraphs',
-  },
-  {
-    token: '--text-title',
-    px: '16',
-    weight: '500',
-    line: '24',
-    sample: 'Title',
-    note: 'Library section titles',
-  },
-  {
-    token: '--text-heading',
-    px: '20',
-    weight: '500',
-    line: '24',
-    sample: 'Heading',
-    note: 'Icon name in the preview panel',
-  },
-  {
-    token: '—',
-    px: '24',
-    weight: '550',
-    line: '30',
-    sample: 'Page title',
-    note: 'Review icon, empty states',
-  },
-  {
-    token: '--font-serif',
-    px: '28',
-    weight: '400',
-    line: '32',
-    sample: 'Forma',
-    note: 'Wordmark only — Instrument Serif',
-    serif: true,
-  },
+  { sample: 'Caption', note: 'Counters, keyboard hints', size: 10, weight: 400, line: 12 },
+  { sample: 'Small', note: 'Field labels, tags, anchors', size: 12, weight: 450, line: 16 },
+  { sample: 'Body', note: 'Controls, navigation, paragraphs', size: 14, weight: 400, line: 20 },
+  { sample: 'Title', note: 'Library section titles', size: 16, weight: 500, line: 24 },
+  { sample: 'Heading', note: 'Icon name in the preview', size: 20, weight: 500, line: 24 },
+  { sample: 'Page title', note: 'Edit icon, empty states', size: 24, weight: 550, line: 30 },
+  { sample: 'Forma', note: 'Wordmark only', size: 28, weight: 400, line: 32, serif: true },
 ]
 
 const spaceScale = [
-  { step: '2', note: 'Anchor row rhythm, swatch gap' },
-  { step: '4', note: 'Icon ↔ label inside buttons' },
-  { step: '6', note: 'Button icon gap, small stacks' },
-  { step: '8', note: 'Grid gap, field stacks, control gap' },
-  { step: '12', note: 'Panel inner padding, inline groups' },
-  { step: '16', note: 'Preview meta block, field gaps' },
-  { step: '24', note: 'Column padding, panel padding, page gaps' },
-  { step: '32', note: 'Workspace gap, page sections' },
-  { step: '48', note: 'Divider band, hero spacing' },
+  { step: 2, note: 'Inside a tight row' },
+  { step: 4, note: 'Icon and label' },
+  { step: 8, note: 'Grid gap, field stacks' },
+  { step: 12, note: 'Inline groups' },
+  { step: 16, note: 'Field gaps' },
+  { step: 24, note: 'Panel and column padding' },
+  { step: 32, note: 'Workspace gap, sections' },
+  { step: 48, note: 'Divider band, breathing room' },
 ]
 
 const radii = [
-  { value: '6px', note: 'Inside a 8px frame: menu rows, chips, small swatches' },
-  { value: '8px', note: 'Second level: inputs, preview frame, notices' },
-  { value: '12px', note: 'Outer level: cards, panels, tiles' },
+  { value: '6px', note: 'Menu rows, chips' },
+  { value: '8px', note: 'Inputs, frames, notices' },
+  { value: '12px', note: 'Cards, panels, tiles' },
   { value: '999px', note: 'Pills, search, swatches' },
 ]
 
 const iconSizes = [
-  { size: 12, note: 'Check inside a colour swatch' },
-  { size: 14, note: 'Clear button inside the search field' },
-  { size: 16, note: 'Buttons, actions, controls, field +' },
-  { size: 20, note: 'IconGlyph default, source menu caret' },
-  { size: 24, note: 'Library tiles, drag glyphs' },
-  { size: 96, note: 'Empty search, review diagrams' },
+  { size: 12, note: 'Check inside a swatch' },
+  { size: 14, note: 'Clear inside search' },
+  { size: 16, note: 'Controls and actions' },
+  { size: 20, note: 'Default glyph' },
+  { size: 24, note: 'Library tiles' },
+  { size: 96, note: 'Empty states' },
 ]
 
-const layoutSpec = [
-  { label: 'Canvas', value: '1416px', note: 'Fixed; the window scrolls sideways below this' },
-  { label: 'Sidebar', value: '280px', note: '256 content + 24 gutter' },
-  { label: 'Library', value: '808px', note: '12 × 56 + 11 × 8 + 24 × 2' },
-  { label: 'Divider', value: '48px', note: '24 rule band + 24 gutter' },
-  { label: 'Top bar', value: '65px', note: '64 row + 1 hairline, full-bleed' },
-  { label: 'Grid', value: '12 × 56 / 8', note: 'Fixed columns / gap' },
+type Layout = {
+  code: string
+  name: string
+  spec: string
+  note: string
+  segments: { size: number; label: string; main?: boolean }[]
+}
+
+const layouts: Layout[] = [
+  {
+    code: '1',
+    name: 'One column',
+    spec: '1368',
+    note: 'Reading, a single canvas or a form. One scroll source; no rails.',
+    segments: [{ size: 1368, label: '1fr · 1368', main: true }],
+  },
+  {
+    code: '2',
+    name: 'Two columns',
+    spec: '280 / 1fr',
+    note: 'An index or control rail beside the content. The rail is fixed, the main column takes the rest.',
+    segments: [
+      { size: 280, label: '280' },
+      { size: 1088, label: '1fr · 1088', main: true },
+    ],
+  },
+  {
+    code: '3',
+    name: 'Three columns',
+    spec: '280 / 808 / 280',
+    note: 'Controls, a fixed working column and an inspector. Each column owns its own scroll.',
+    segments: [
+      { size: 280, label: '280' },
+      { size: 808, label: '808', main: true },
+      { size: 280, label: '280' },
+    ],
+  },
 ]
 
 const tileGrid = Array.from({ length: 6 }, (_, index) => index)
-
 const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a58']
 </script>
 
@@ -206,18 +140,10 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
       <p class="eyebrow">Design system</p>
       <h1 class="design-title">Forma</h1>
       <p class="design-lede">
-        Colour, type, spacing, controls and layout the product actually ships —
-        the icon library at home, the review page for new icons, and the pieces
-        that carry both. Every specimen below is drawn with the live tokens:
-        change a token and this page follows. Keep it honest — a spec that drifts
-        is worse than none.
+        A visual reference for the Forma interface: the palette, the type, the
+        rhythm and the pieces that repeat. The examples are the specification —
+        match what you see, not a table of numbers.
       </p>
-      <dl class="head-meta">
-        <div><dt>Version</dt><dd>0.2</dd></div>
-        <div><dt>Updated</dt><dd>2026-12-08</dd></div>
-        <div><dt>Base unit</dt><dd>4px</dd></div>
-        <div><dt>Font</dt><dd>Inter Variable</dd></div>
-      </dl>
     </header>
 
     <!-- 01 Colour -->
@@ -232,28 +158,24 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
       </div>
       <div class="spec-body">
         <h3 class="spec-subtitle">Surfaces &amp; text</h3>
-        <ul class="swatch-grid">
+        <ul class="swatch-grid is-core">
           <li v-for="item in coreColours" :key="item.token" class="swatch-card">
             <span class="swatch-chip" :style="{ background: `var(${item.token})` }" />
             <span class="swatch-name">{{ item.name }}</span>
-            <code class="swatch-token">{{ item.token }}</code>
-            <span class="swatch-value">{{ item.value }}</span>
             <span class="swatch-note">{{ item.note }}</span>
           </li>
         </ul>
 
         <h3 class="spec-subtitle">Accent &amp; support</h3>
-        <ul class="swatch-grid">
+        <ul class="swatch-grid is-support">
           <li v-for="item in supportColours" :key="item.name" class="swatch-card">
             <span
               class="swatch-chip"
               :style="{
-                background: item.token === '—' ? item.value : `var(${item.token})`,
+                background: item.token ? `var(${item.token})` : item.value,
               }"
             />
             <span class="swatch-name">{{ item.name }}</span>
-            <code class="swatch-token">{{ item.token }}</code>
-            <span class="swatch-value">{{ item.value }}</span>
             <span class="swatch-note">{{ item.note }}</span>
           </li>
         </ul>
@@ -266,9 +188,8 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
         <span class="spec-index">02</span>
         <h2 id="spec-type" class="spec-title">Type</h2>
         <p class="spec-note">
-          One UI family, one wordmark family, one code family. Sizes are even
-          numbers only, 10px is the floor, and every size carries a fixed
-          line-height so rows align across components.
+          One UI family, one wordmark family, one code family. Keep the scale
+          small and even; every size carries a fixed line-height so rows align.
         </p>
       </div>
       <div class="spec-body">
@@ -276,56 +197,36 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
           <article class="family-card">
             <p class="family-label">UI</p>
             <p class="family-sample">Aa</p>
-            <code class="family-token">--font-ui</code>
             <p class="family-note">Inter Variable — everything except the wordmark and code.</p>
           </article>
           <article class="family-card">
             <p class="family-label">Display</p>
             <p class="family-sample is-serif">Aa</p>
-            <code class="family-token">--font-serif</code>
             <p class="family-note">Instrument Serif — the “Forma.” wordmark only.</p>
           </article>
           <article class="family-card">
             <p class="family-label">Code</p>
             <p class="family-sample is-mono">Aa</p>
-            <code class="family-token">--font-mono</code>
-            <p class="family-note">System mono — SVG source on the review page.</p>
+            <p class="family-note">System mono — SVG source only.</p>
           </article>
         </div>
 
-        <table class="type-table">
-          <thead>
-            <tr>
-              <th scope="col">Sample</th>
-              <th scope="col">Token</th>
-              <th scope="col">px</th>
-              <th scope="col">Weight</th>
-              <th scope="col">Line</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in typeScale" :key="row.px + row.token">
-              <td>
-                <span
-                  class="type-sample"
-                  :class="{ 'is-serif': row.serif, 'is-mono': row.mono }"
-                  :style="{
-                    fontSize: `${row.px}px`,
-                    fontWeight: row.weight,
-                    lineHeight: `${row.line}px`,
-                  }"
-                >
-                  {{ row.sample }}
-                </span>
-                <span class="type-use">{{ row.note }}</span>
-              </td>
-              <td><code>{{ row.token }}</code></td>
-              <td>{{ row.px }}</td>
-              <td>{{ row.weight }}</td>
-              <td>{{ row.line }}</td>
-            </tr>
-          </tbody>
-        </table>
+        <ul class="type-list">
+          <li v-for="row in typeScale" :key="row.sample">
+            <span
+              class="type-sample"
+              :class="{ 'is-serif': row.serif, 'is-mono': row.mono }"
+              :style="{
+                fontSize: `${row.size}px`,
+                fontWeight: row.weight,
+                lineHeight: `${row.line}px`,
+              }"
+            >
+              {{ row.sample }}
+            </span>
+            <span class="type-use">{{ row.note }}</span>
+          </li>
+        </ul>
       </div>
     </section>
 
@@ -342,8 +243,7 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
       <div class="spec-body">
         <ul class="space-list">
           <li v-for="item in spaceScale" :key="item.step" class="space-row">
-            <code class="space-step">{{ item.step }}</code>
-            <span class="space-bar" :style="{ width: `${Number(item.step) * 3}px` }" />
+            <span class="space-bar" :style="{ width: `${item.step * 3}px` }" />
             <span class="space-note">{{ item.note }}</span>
           </li>
         </ul>
@@ -364,7 +264,6 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
         <ul class="radius-grid">
           <li v-for="item in radii" :key="item.value" class="radius-card">
             <span class="radius-box" :style="{ borderRadius: item.value }" />
-            <code class="radius-value">{{ item.value }}</code>
             <span class="radius-note">{{ item.note }}</span>
           </li>
         </ul>
@@ -377,9 +276,8 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
         <span class="spec-index">05</span>
         <h2 id="spec-controls" class="spec-title">Controls</h2>
         <p class="spec-note">
-          One control height: 36px, with 14px text. Buttons are pills, fields are
-          8px rounded, icons inside controls are 16px. A back or quiet action
-          keeps the same pill and type without the fill.
+          One control height, pill buttons, softly rounded fields, one icon size
+          inside controls. A quiet action keeps the same shape without the fill.
         </p>
       </div>
       <div class="spec-body">
@@ -402,14 +300,6 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
               <span>Library</span>
             </button>
           </div>
-          <dl class="spec-facts">
-            <div><dt>Height</dt><dd>36px</dd></div>
-            <div><dt>Padding</dt><dd>0 15px</dd></div>
-            <div><dt>Radius</dt><dd>999px</dd></div>
-            <div><dt>Text</dt><dd>14 / 500</dd></div>
-            <div><dt>Icon</dt><dd>16px · gap 4</dd></div>
-            <div><dt>Quiet</dt><dd>same pill · no fill</dd></div>
-          </dl>
         </div>
 
         <div class="spec-block">
@@ -428,15 +318,6 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
               <FormSelect v-model="demoCategory" :options="demoCategories" label="Category" />
             </div>
           </div>
-          <dl class="spec-facts">
-            <div><dt>Height</dt><dd>36px</dd></div>
-            <div><dt>Padding</dt><dd>0 7px 0 11px</dd></div>
-            <div><dt>Radius</dt><dd>8px</dd></div>
-            <div><dt>Text</dt><dd>14 / 450</dd></div>
-            <div><dt>Label</dt><dd>12 / muted · gap 8</dd></div>
-            <div><dt>Fill</dt><dd>--paper-card</dd></div>
-            <div><dt>Menu</dt><dd>4px below · radius 8</dd></div>
-          </dl>
         </div>
 
         <div class="spec-block">
@@ -446,12 +327,6 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
             <span class="demo-search-text">Search icons</span>
             <kbd class="demo-kbd">/</kbd>
           </div>
-          <dl class="spec-facts">
-            <div><dt>Height</dt><dd>36px</dd></div>
-            <div><dt>Width</dt><dd>256px</dd></div>
-            <div><dt>Radius</dt><dd>999px</dd></div>
-            <div><dt>Icon</dt><dd>16px · clear 14px</dd></div>
-          </dl>
         </div>
       </div>
     </section>
@@ -462,9 +337,8 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
         <span class="spec-index">06</span>
         <h2 id="spec-icons" class="spec-title">Icons</h2>
         <p class="spec-note">
-          One family: Lucide, 24×24 viewBox, 2px stroke, round caps. Size is set
-          per context — 24 on the tiles, full-bleed inside the preview frame — and
-          glyphs stay on whole pixels.
+          One family, one stroke, round caps. Size follows context — a control
+          glyph, a tile, a full-bleed preview — and always lands on whole pixels.
         </p>
       </div>
       <div class="spec-body">
@@ -473,16 +347,9 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
             <span class="icon-stage" :class="{ 'is-tall': item.size >= 96 }">
               <UiIcon name="Sparkles" :size="item.size" />
             </span>
-            <code class="icon-size">{{ item.size }}px</code>
             <span class="icon-note">{{ item.note }}</span>
           </li>
         </ul>
-        <dl class="spec-facts">
-          <div><dt>Stroke</dt><dd>2px</dd></div>
-          <div><dt>ViewBox</dt><dd>24 × 24</dd></div>
-          <div><dt>Optical box</dt><dd>20 × 20</dd></div>
-          <div><dt>Grid</dt><dd>24 cells · 1px minor</dd></div>
-        </dl>
       </div>
     </section>
 
@@ -509,16 +376,6 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
               <UiIcon :name="index === 1 ? 'Search' : 'Home'" :size="24" />
             </span>
           </div>
-          <dl class="spec-facts">
-            <div><dt>Size</dt><dd>56 × 56</dd></div>
-            <div><dt>Radius</dt><dd>12px</dd></div>
-            <div><dt>Grid</dt><dd>12 cols · gap 8</dd></div>
-            <div><dt>Glyph</dt><dd>24px default</dd></div>
-            <div><dt>Edge</dt><dd>--paper-card → hover --line-strong</dd></div>
-            <div><dt>Active</dt><dd>1px --accent</dd></div>
-            <div><dt>New dot</dt><dd>4px · top/right 7</dd></div>
-            <div><dt>Enter</dt><dd>420ms · stagger 8ms</dd></div>
-          </dl>
         </div>
 
         <div class="spec-block">
@@ -545,16 +402,6 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
               <span class="demo-action"><UiIcon name="Trash2" :size="16" /></span>
             </div>
           </div>
-          <dl class="spec-facts">
-            <div><dt>Frame</dt><dd>256 × 256</dd></div>
-            <div><dt>Radius</dt><dd>12px</dd></div>
-            <div><dt>Lattice</dt><dd>24 cells</dd></div>
-            <div><dt>Glyph</dt><dd>fills frame</dd></div>
-            <div><dt>Name</dt><dd>20 / 500</dd></div>
-            <div><dt>Tag</dt><dd>12 / muted</dd></div>
-            <div><dt>Actions</dt><dd>1 × 124 + 3 × 36</dd></div>
-            <div><dt>Default</dt><dd>Copy expanded</dd></div>
-          </dl>
         </div>
 
         <div class="spec-block">
@@ -567,13 +414,6 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
             <span>All</span>
             <span class="demo-count">2,168</span>
           </div>
-          <dl class="spec-facts">
-            <div><dt>Height</dt><dd>32px</dd></div>
-            <div><dt>Text</dt><dd>12 / 450</dd></div>
-            <div><dt>Count</dt><dd>10 / 450 tabular</dd></div>
-            <div><dt>Active</dt><dd>accent text</dd></div>
-            <div><dt>Hover</dt><dd>--hover-fill · pad 8</dd></div>
-          </dl>
         </div>
 
         <div class="spec-block">
@@ -587,13 +427,6 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
             <span class="demo-action"><UiIcon name="Sparkles" :size="16" /></span>
             <span class="demo-action"><UiIcon name="Trash2" :size="16" /></span>
           </div>
-          <dl class="spec-facts">
-            <div><dt>Height</dt><dd>36px</dd></div>
-            <div><dt>Circle</dt><dd>36 × 36</dd></div>
-            <div><dt>Expanded</dt><dd>124px</dd></div>
-            <div><dt>Gap</dt><dd>8px</dd></div>
-            <div><dt>Trigger</dt><dd>hover / focus</dd></div>
-          </dl>
         </div>
 
         <div class="spec-block">
@@ -606,12 +439,6 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
               :style="{ background: colour }"
             />
           </div>
-          <dl class="spec-facts">
-            <div><dt>Size</dt><dd>36 × 36</dd></div>
-            <div><dt>Fill</dt><dd>24 × 24</dd></div>
-            <div><dt>Gap</dt><dd>8px</dd></div>
-            <div><dt>Active</dt><dd>1px --line-strong</dd></div>
-          </dl>
         </div>
 
         <div class="spec-block">
@@ -624,12 +451,6 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
               <span>Upload icon</span>
             </span>
           </div>
-          <dl class="spec-facts">
-            <div><dt>Border</dt><dd>1px dashed --line-strong</dd></div>
-            <div><dt>Radius</dt><dd>8px</dd></div>
-            <div><dt>Min height</dt><dd>430px · demo scaled</dd></div>
-            <div><dt>Button</dt><dd>34px · pill</dd></div>
-          </dl>
         </div>
 
         <div class="spec-block">
@@ -640,12 +461,6 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
             <span class="demo-no-results-note">This little bird couldn’t find it either.</span>
             <span class="demo-no-results-action">Clear search &amp; try again</span>
           </div>
-          <dl class="spec-facts">
-            <div><dt>Glyph</dt><dd>96 · stroke 1</dd></div>
-            <div><dt>Title</dt><dd>24 / 500</dd></div>
-            <div><dt>Note</dt><dd>14 / muted</dd></div>
-            <div><dt>Action</dt><dd>36 accent pill</dd></div>
-          </dl>
         </div>
       </div>
     </section>
@@ -656,100 +471,45 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
         <span class="spec-index">08</span>
         <h2 id="spec-layout" class="spec-title">Layout</h2>
         <p class="spec-note">
-          The canvas is fixed width and never squeezes. Below 1416 the window
-          scrolls sideways and the top bar follows, so the columns keep their
-          proportions at any size.
+          Column count follows the job, not the route: one column for reading or
+          a single working surface, two when an index or control rail sits beside
+          the content, three when the work needs controls, canvas and inspector
+          at once.
         </p>
       </div>
       <div class="spec-body">
-        <div class="topbar-demo">
-          <span class="topbar-brand">Forma<i>.</i></span>
-          <span class="topbar-nav">
-            <span class="is-active">Icons</span>
-            <span>Design</span>
-            <span>Skill</span>
-            <span>Games</span>
-            <span class="is-planned">Resource</span>
-          </span>
-          <span class="topbar-search">
-            <UiIcon name="Search" :size="16" />
-            <span>Search icons</span>
-            <kbd>/</kbd>
-          </span>
-        </div>
-
-        <div class="layout-diagram">
-          <div class="layout-bar">
-            <span class="layout-block" style="flex: 280">
-              280 <small>sidebar</small>
-            </span>
-            <span class="layout-block is-main" style="flex: 808">
-              808 <small>library</small>
-            </span>
-            <span class="layout-block" style="flex: 280">
-              280 <small>preview</small>
-            </span>
-          </div>
-          <p class="layout-rule">
-            Columns are separated by a 24px gutter plus a 24px rule band — 48px
-            between each column's content edge. The library is always 12 × 56
-            tiles with an 8px gap; a narrower window scrolls sideways instead of
-            re-flowing the grid.
-          </p>
-        </div>
-        <dl class="spec-facts is-stacked">
-          <div v-for="item in layoutSpec" :key="item.label">
-            <dt>{{ item.label }}</dt>
-            <dd>{{ item.value }}<span class="fact-note">{{ item.note }}</span></dd>
-          </div>
-        </dl>
-      </div>
-    </section>
-
-    <!-- 09 Review icon -->
-    <section class="spec-section" aria-labelledby="spec-review">
-      <div class="spec-rail">
-        <span class="spec-index">09</span>
-        <h2 id="spec-review" class="spec-title">Review icon</h2>
-        <p class="spec-note">
-          One full-width review surface for every import path. A 386px form card
-          on the left, the SVG source on the right, and the same 24-cell frame
-          the library uses.
-        </p>
-      </div>
-      <div class="spec-body">
-        <div class="review-demo">
-          <div class="review-form">
-            <div class="review-frame">
-              <IconLattice :cells="24" />
-              <UiIcon name="Home" :size="96" />
+        <h3 class="spec-subtitle">Column layouts</h3>
+        <div class="template-list">
+          <article
+            v-for="layout in layouts"
+            :key="layout.code"
+            class="template-row"
+          >
+            <span class="template-code">{{ layout.code }}</span>
+            <div class="template-info">
+              <div class="template-heading">
+                <strong>{{ layout.name }}</strong>
+                <span>{{ layout.spec }}</span>
+              </div>
+              <p class="template-note">{{ layout.note }}</p>
+              <div class="template-bars" aria-hidden="true">
+                <span
+                  v-for="(segment, index) in layout.segments"
+                  :key="index"
+                  class="template-segment"
+                  :class="{ 'is-main': segment.main }"
+                  :style="{ flexGrow: segment.size }"
+                >
+                  {{ segment.label }}
+                </span>
+              </div>
             </div>
-            <span class="review-field"></span>
-            <span class="review-field"></span>
-            <span class="review-field"></span>
-            <span class="review-actions">
-              <span></span>
-              <span></span>
-            </span>
-          </div>
-          <div class="review-code">
-            <span class="review-code-line is-wide" />
-            <span class="review-code-line" />
-            <span class="review-code-line is-short" />
-            <span class="review-code-line" />
-            <span class="review-code-line is-mid" />
-          </div>
+          </article>
         </div>
-        <dl class="spec-facts is-stacked">
-          <div><dt>Page</dt><dd>padding 24 0 · gap 24</dd></div>
-          <div><dt>Columns</dt><dd>386 + 1fr · gap 24</dd></div>
-          <div><dt>Panel</dt><dd>padding 24 · radius 12</dd></div>
-          <div><dt>Preview</dt><dd>336 content · 8 padding · radius 8</dd></div>
-          <div><dt>Fields</dt><dd>36 high · radius 8 · gap 16</dd></div>
-          <div><dt>Actions</dt><dd>2 × 36 pill · gap 8</dd></div>
-          <div><dt>Code</dt><dd>mono 14 · line 1.65</dd></div>
-          <div><dt>Keys</dt><dd>Esc cancel · ⌘↵ save</dd></div>
-        </dl>
+        <p class="layout-footnote">
+          The canvas is fixed at 1416 with 24px page padding; below that the
+          window scrolls sideways rather than squeezing a column.
+        </p>
       </div>
     </section>
   </section>
@@ -794,30 +554,6 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
   color: var(--muted);
   font-size: var(--text-body);
   line-height: 1.6;
-}
-
-.head-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 32px;
-  margin: 8px 0 0;
-}
-
-.head-meta div {
-  display: flex;
-  gap: 6px;
-  align-items: baseline;
-}
-
-.head-meta dt {
-  color: var(--muted);
-  font-size: var(--text-small);
-}
-
-.head-meta dd {
-  margin: 0;
-  font-size: var(--text-small);
-  font-variant-numeric: tabular-nums;
 }
 
 .spec-section {
@@ -888,6 +624,14 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
   list-style: none;
 }
 
+.swatch-grid.is-core {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.swatch-grid.is-support {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
 .swatch-card {
   display: flex;
   flex-direction: column;
@@ -904,21 +648,6 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
 .swatch-name {
   font-size: var(--text-body);
   font-weight: 500;
-}
-
-.swatch-token,
-.swatch-value,
-.radius-value,
-.space-step,
-.icon-size {
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: var(--text-caption);
-  font-variant-numeric: tabular-nums;
-}
-
-.swatch-value {
-  color: var(--ink);
 }
 
 .swatch-note,
@@ -973,12 +702,6 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
   font-size: 34px;
 }
 
-.family-token {
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: var(--text-caption);
-}
-
 .family-note {
   margin: 0;
   color: var(--muted);
@@ -986,34 +709,21 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
   line-height: 1.5;
 }
 
-.type-table {
-  width: 100%;
-  border-collapse: collapse;
-  text-align: left;
+.type-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.type-table th {
-  padding: 0 12px 8px 0;
+.type-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  align-items: baseline;
+  padding: 12px 0;
   border-bottom: 1px solid var(--line);
-  color: var(--muted);
-  font-size: var(--text-caption);
-  font-weight: 500;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.type-table td {
-  padding: 12px 12px 12px 0;
-  border-bottom: 1px solid var(--line);
-  font-size: var(--text-small);
-  font-variant-numeric: tabular-nums;
-  vertical-align: middle;
-}
-
-.type-table code {
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: var(--text-caption);
 }
 
 .type-sample {
@@ -1044,16 +754,11 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
 
 .space-row {
   display: grid;
-  grid-template-columns: 32px 200px minmax(0, 1fr);
+  grid-template-columns: 200px minmax(0, 1fr);
   align-items: center;
   gap: 16px;
-  padding: 8px 0;
+  padding: 10px 0;
   border-bottom: 1px solid var(--line);
-}
-
-.space-step {
-  color: var(--ink);
-  text-align: right;
 }
 
 .space-bar {
@@ -1127,47 +832,6 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
   border-color: var(--line);
   background: transparent;
   color: var(--ink);
-}
-
-.spec-facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 24px;
-  margin: 4px 0 0;
-  padding-top: 12px;
-  border-top: 1px dashed var(--line);
-}
-
-.spec-facts div {
-  display: flex;
-  gap: 6px;
-  align-items: baseline;
-}
-
-.spec-facts dt {
-  color: var(--muted);
-  font-size: var(--text-small);
-}
-
-.spec-facts dd {
-  margin: 0;
-  font-family: var(--font-mono);
-  font-size: var(--text-caption);
-  font-variant-numeric: tabular-nums;
-}
-
-.spec-facts.is-stacked {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 12px 24px;
-  border-top-style: solid;
-}
-
-.fact-note {
-  display: block;
-  color: var(--muted);
-  font-family: var(--font-ui);
-  font-size: var(--text-small);
 }
 
 .field-row {
@@ -1256,12 +920,6 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
 .icon-stage.is-tall {
   height: 148px;
 }
-
-.icon-size {
-  color: var(--ink);
-}
-
-/* Components */
 
 .tile-row,
 .swatch-row {
@@ -1496,219 +1154,88 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
 
 /* Layout */
 
-.topbar-demo {
+.template-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.template-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: 28px minmax(0, 1fr);
   align-items: center;
   gap: 16px;
-  height: 65px;
-  margin-bottom: 16px;
-  padding: 0 16px;
+  padding: 16px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--paper-card);
 }
 
-.topbar-brand {
-  justify-self: start;
-  font-family: var(--font-serif);
-  font-size: 22px;
-  font-style: italic;
-}
-
-.topbar-brand i {
+.template-code {
   color: var(--accent);
-  font-style: normal;
+  font-size: var(--text-small);
+  font-weight: 500;
+  letter-spacing: 0.08em;
 }
 
-.topbar-nav {
+.template-heading {
   display: flex;
-  align-self: stretch;
-  justify-self: center;
-  color: var(--muted);
+  align-items: baseline;
+  gap: 10px;
+}
+
+.template-heading strong {
   font-size: var(--text-body);
   font-weight: 500;
 }
 
-.topbar-nav span {
-  display: inline-flex;
-  align-items: center;
-  padding: 0 12px;
-}
-
-.topbar-nav .is-active {
-  color: var(--ink);
-}
-
-.topbar-nav .is-planned {
-  color: var(--line-strong);
-}
-
-.topbar-search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  justify-self: end;
-  width: 256px;
-  height: 36px;
-  padding: 0 7px 0 11px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
+.template-heading span {
   color: var(--muted);
-  font-size: var(--text-body);
-}
-
-.topbar-search span {
-  flex: 1;
-}
-
-.topbar-search kbd {
-  padding: 0 5px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  font-family: var(--font-ui);
-  font-size: var(--text-caption);
-  line-height: 16px;
-}
-
-.layout-diagram {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-bottom: 16px;
-}
-
-.layout-bar {
-  display: flex;
-  gap: 8px;
-  height: 72px;
-}
-
-.layout-block {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  border: 1px dashed var(--line-strong);
-  border-radius: 8px;
-  background: var(--paper-card);
   font-family: var(--font-mono);
-  font-size: var(--text-small);
-}
-
-.layout-block small {
-  color: var(--muted);
-  font-family: var(--font-ui);
   font-size: var(--text-caption);
 }
 
-.layout-block.is-main {
-  border-style: solid;
-  border-color: var(--accent);
-}
-
-.layout-rule {
-  margin: 0;
+.template-note {
+  margin: 4px 0 10px;
   color: var(--muted);
   font-size: var(--text-small);
   line-height: 1.5;
 }
 
-/* Review icon */
-
-.review-demo {
-  display: grid;
-  grid-template-columns: 386px minmax(0, 1fr);
-  gap: 24px;
-  margin-bottom: 16px;
-}
-
-.review-form {
+.template-bars {
   display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 24px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--paper-card);
+  gap: 4px;
 }
 
-.review-frame {
-  position: relative;
-  display: grid;
-  aspect-ratio: 1;
-  place-items: center;
-  overflow: hidden;
+.template-segment {
+  display: flex;
+  height: 24px;
+  align-items: center;
+  justify-content: center;
   border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--paper-card);
-}
-
-.review-frame > :deep(svg:not(.lattice)) {
-  position: relative;
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.review-field {
-  height: 36px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 4px;
   background: var(--paper);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 9px;
 }
 
-.review-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
+.template-segment.is-main {
+  border-color: var(--line-strong);
+  background: var(--cream);
+  color: var(--ink);
 }
 
-.review-actions span {
-  height: 36px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--paper-card);
+.template-segment.is-empty {
+  border-style: dashed;
+  background: transparent;
 }
 
-.review-actions span:last-child {
-  border-color: var(--accent);
-  background: var(--accent);
+.layout-footnote {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-small);
+  line-height: 1.6;
 }
 
-.review-code {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 24px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--paper-card);
-}
-
-.review-code-line {
-  height: 8px;
-  width: 52%;
-  border-radius: 2px;
-  background: var(--line);
-}
-
-.review-code-line.is-wide {
-  width: 78%;
-}
-
-.review-code-line.is-mid {
-  width: 64%;
-}
-
-.review-code-line.is-short {
-  width: 34%;
-}
-
-@media (max-width: 900px) {
-  .review-demo {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
 </style>

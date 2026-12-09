@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
+import { useRouter } from 'vue-router'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import IconGlyph from '@/components/IconGlyph.vue'
 import IconLattice from '@/components/IconLattice.vue'
@@ -13,6 +14,7 @@ import { writeClipboard } from '@/utils/clipboard'
 
 const PREVIEW_SIZE = 96
 
+const router = useRouter()
 const library = useLibraryStore()
 const settings = useSettingsStore()
 const { selectedIcon, customCategories } = storeToRefs(library)
@@ -38,6 +40,13 @@ const selectedCategoryLabel = computed(() => {
 
 /** Imported solid artwork is painted by fill, everything else by stroke. */
 const selectedPaint = computed(() => selectedIcon.value?.custom?.paint ?? 'stroke')
+
+/** Opens the metadata editor; builtin artwork is copied on save. */
+const editIcon = (): void => {
+  const icon = selectedIcon.value
+  if (!icon) return
+  void router.push({ name: 'edit', params: { name: icon.name } })
+}
 
 /** Imported icons can be renamed in place; shipped artwork is read-only. */
 const canRename = computed(() => Boolean(selectedIcon.value?.custom))
@@ -74,7 +83,7 @@ const commitRename = (): void => {
 }
 
 /** One pill at a time: whichever action the pointer or focus is on. */
-type PreviewAction = 'copy' | 'download' | 'delete'
+type PreviewAction = 'copy' | 'download' | 'edit' | 'delete'
 const DEFAULT_ACTION: PreviewAction = 'copy'
 const expandedAction = ref<PreviewAction>(DEFAULT_ACTION)
 
@@ -312,6 +321,21 @@ onBeforeUnmount(() => {
       <button
         type="button"
         class="action-button"
+        :class="{ 'is-expanded': expandedAction === 'edit' }"
+        :disabled="!selectedIcon"
+        title="Edit icon"
+        aria-label="Edit icon"
+        @pointerenter="expandAction('edit', $event)"
+        @focus="expandAction('edit', $event)"
+        @click="editIcon"
+      >
+        <UiIcon name="Sparkles" :size="16" :stroke-width="2" />
+        <span class="action-label">Edit</span>
+      </button>
+
+      <button
+        type="button"
+        class="action-button"
         :class="{ 'is-expanded': expandedAction === 'delete' }"
         :disabled="!canDelete"
         :title="canDelete ? 'Delete icon' : 'Only imported icons can be deleted'"
@@ -480,7 +504,7 @@ onBeforeUnmount(() => {
 }
 
 .action-button.is-expanded {
-  width: calc(100% - 88px);
+  width: calc(100% - 132px);
 }
 
 

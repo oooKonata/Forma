@@ -28,16 +28,16 @@ export const router = createRouter({
       meta: { title: 'Forma — Import an icon' },
     },
     {
+      path: '/edit/:name',
+      name: 'edit',
+      component: () => import('@/views/EditView.vue'),
+      meta: { title: 'Forma — Edit icon' },
+    },
+    {
       path: '/skill',
       name: 'skill',
       component: () => import('@/views/SkillView.vue'),
       meta: { title: 'Forma — Design skill' },
-    },
-    {
-      path: '/games',
-      name: 'games',
-      component: () => import('@/views/GamesView.vue'),
-      meta: { title: 'Forma — Games' },
     },
     {
       path: '/:pathMatch(.*)*',

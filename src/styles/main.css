@@ -41,6 +41,8 @@
   --workspace-min: 1024px;
   /* 12 cards × 56px + 11 gaps × 8px = 760 library, the fixed centre column. */
   --library-width: 808px;   /* 版心 1416 减去两列 280 与两侧 24 内边距后的中栏定宽 */
+  /* Page templates: A = three fixed columns, B = preview page, C = centre only. */
+  --page-center: 808px;     /* C: one centred column, same width as the library */
   /* 760 library + 256 + 256 sidebars + 2 × 48 divider bands + 2 × 24 padding. */
   --workspace-max: 1416px;
   color-scheme: light;

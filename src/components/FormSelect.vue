@@ -182,7 +182,7 @@ onBeforeUnmount(() => {
   padding: 4px;
   border-radius: 8px;
   background: var(--paper-card);
-  box-shadow: 0 10px 24px rgba(27, 26, 22, 0.14), 0 1px 3px rgba(27, 26, 22, 0.06);
+  box-shadow: 0 10px 24px rgba(27, 26, 22, 0.08);
 }
 
 .select-option {

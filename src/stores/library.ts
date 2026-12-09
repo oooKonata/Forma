@@ -463,6 +463,79 @@ export const useLibraryStore = defineStore('library', () => {
     return { ok: true, name }
   }
 
+  /**
+   * Edits an imported icon in place: rename, move to another custom library,
+   * and/or re-file it under a category. Builtin icons never reach this path —
+   * they are copied into a custom library instead.
+   */
+  const updateCustomIcon = (
+    currentName: string,
+    input: {
+      name: string
+      categoryId: CustomCategoryId | null
+      libraryId: LibraryId
+      nodes?: LibraryIcon['nodes']
+      paint?: IconPaint
+      source?: CustomIconSource
+    },
+  ): AddIconResult => {
+    const target = customIcons.value.find(
+      (icon) => icon.name === currentName && Boolean(icon.custom),
+    )
+    const destination = libraries.value.find(
+      (entry) => entry.id === input.libraryId,
+    )
+    const currentLibrary = target?.custom?.libraryId
+    // Builtin artwork stays immutable, but a custom icon that already lives in
+    // a builtin library must remain editable in place.
+    if (
+      !target ||
+      !destination ||
+      (destination.builtin && destination.id !== currentLibrary)
+    ) {
+      return { ok: false, reason: 'readonly' }
+    }
+
+    const trimmed = input.name.trim()
+    if (!trimmed) return { ok: false, reason: 'empty' }
+
+    const name = makeIconName(trimmed)
+    const nextSlug = slugify(name)
+    const duplicate = iconsOf(input.libraryId).some(
+      (icon) => icon !== target && slugify(icon.name) === nextSlug,
+    )
+    if (duplicate) return { ok: false, reason: 'duplicate' }
+
+    const category = input.categoryId
+      ? customCategories.value.find((entry) => entry.id === input.categoryId)
+      : undefined
+    const libraryId = category?.libraryId ?? input.libraryId
+    const categoryLabel = category?.label ?? ''
+
+    customIcons.value = customIcons.value.map((icon) =>
+      icon.name === currentName && icon.custom
+        ? {
+            ...icon,
+            name,
+            nodes: input.nodes ?? icon.nodes,
+            searchText: [name, categoryLabel].join(' ').toLowerCase(),
+            custom: {
+              ...icon.custom,
+              categoryId: category?.id ?? null,
+              libraryId,
+              paint: input.paint ?? icon.custom.paint,
+              source: input.source ?? icon.custom.source,
+            },
+          }
+        : icon,
+    )
+    if (selectedName.value === currentName) selectedName.value = name
+    activeLibraryId.value = libraryId
+    activeAnchor.value = 'all'
+    query.value = ''
+    return { ok: true, name }
+  }
+
   /** The library page calls this after painting the "new" dots once. */
   const markIconsSeen = (names: string[]) => {
     if (!names.length) return
@@ -667,6 +740,7 @@ export const useLibraryStore = defineStore('library', () => {
     renameCategory,
     deleteCategory,
     addCustomIcon,
+    updateCustomIcon,
     markIconsSeen,
     pruneEmptyLibraries,
     renameCustomIcon,

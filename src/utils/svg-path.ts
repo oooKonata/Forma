@@ -328,9 +328,198 @@ function commandEnd(
 }
 
 /** Draggable dots for one path: its anchors plus the bezier handles. */
+
+/** SVG endpoint-parameter arc → one or more cubic Bézier segments. */
+export function arcToCubics(commands: PathCommand[]): PathCommand[] {
+  const out: PathCommand[] = []
+  let current = { x: 0, y: 0 }
+  let start = { x: 0, y: 0 }
+
+  commands.forEach((command) => {
+    if (command.type !== 'A') {
+      out.push(command)
+      if (command.type === 'M') {
+        current = { x: command.params[0] ?? 0, y: command.params[1] ?? 0 }
+        start = current
+      } else if (command.type === 'L') {
+        current = { x: command.params[0] ?? 0, y: command.params[1] ?? 0 }
+      } else if (command.type === 'C') {
+        current = { x: command.params[4] ?? 0, y: command.params[5] ?? 0 }
+      } else if (command.type === 'Z') {
+        current = start
+      }
+      return
+    }
+
+    const [rxIn, ryIn, rotation, largeArc, sweep, x, y] = command.params
+    const rx = Math.abs(rxIn ?? 0)
+    const ry = Math.abs(ryIn ?? 0)
+    const end = { x: x ?? 0, y: y ?? 0 }
+    if (rx === 0 || ry === 0 || (current.x === end.x && current.y === end.y)) {
+      out.push({ type: 'L', params: [end.x, end.y] })
+      current = end
+      return
+    }
+
+    const phi = ((rotation ?? 0) * Math.PI) / 180
+    const cos = Math.cos(phi)
+    const sin = Math.sin(phi)
+    const dx = (current.x - end.x) / 2
+    const dy = (current.y - end.y) / 2
+    const x1 = cos * dx + sin * dy
+    const y1 = -sin * dx + cos * dy
+    const lambda = (x1 * x1) / (rx * rx) + (y1 * y1) / (ry * ry)
+    const scale = lambda > 1 ? Math.sqrt(lambda) : 1
+    const rX = rx * scale
+    const rY = ry * scale
+
+    const sign = Boolean(largeArc) !== Boolean(sweep) ? 1 : -1
+    const numerator = Math.max(
+      0,
+      rX * rX * rY * rY - rX * rX * y1 * y1 - rY * rY * x1 * x1,
+    )
+    const denominator = rX * rX * y1 * y1 + rY * rY * x1 * x1
+    const coefficient =
+      denominator === 0 ? 0 : sign * Math.sqrt(numerator / denominator)
+    const cxp = (coefficient * rX * y1) / rY
+    const cyp = (-coefficient * rY * x1) / rX
+    const cx = cos * cxp - sin * cyp + (current.x + end.x) / 2
+    const cy = sin * cxp + cos * cyp + (current.y + end.y) / 2
+
+    const angle = (ux: number, uy: number, vx: number, vy: number): number =>
+      Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy)
+
+    const ux = (x1 - cxp) / rX
+    const uy = (y1 - cyp) / rY
+    const theta = angle(1, 0, ux, uy)
+    let delta = angle(ux, uy, (-x1 - cxp) / rX, (-y1 - cyp) / rY)
+    if (!sweep && delta > 0) delta -= Math.PI * 2
+    if (sweep && delta < 0) delta += Math.PI * 2
+
+    const segments = Math.max(1, Math.ceil(Math.abs(delta) / (Math.PI / 2)))
+    const step = delta / segments
+
+    for (let index = 0; index < segments; index += 1) {
+      const a1 = theta + index * step
+      const a2 = a1 + step
+      const alpha = (4 / 3) * Math.tan(step / 4)
+      const p1 = {
+        x: cx + rX * Math.cos(a1) * cos - rY * Math.sin(a1) * sin,
+        y: cy + rX * Math.cos(a1) * sin + rY * Math.sin(a1) * cos,
+      }
+      const p2 = {
+        x: cx + rX * Math.cos(a2) * cos - rY * Math.sin(a2) * sin,
+        y: cy + rX * Math.cos(a2) * sin + rY * Math.sin(a2) * cos,
+      }
+      const d1 = {
+        x: -rX * Math.sin(a1) * cos - rY * Math.cos(a1) * sin,
+        y: -rX * Math.sin(a1) * sin + rY * Math.cos(a1) * cos,
+      }
+      const d2 = {
+        x: -rX * Math.sin(a2) * cos - rY * Math.cos(a2) * sin,
+        y: -rX * Math.sin(a2) * sin + rY * Math.cos(a2) * cos,
+      }
+      out.push({
+        type: 'C',
+        params: [
+          p1.x + alpha * d1.x,
+          p1.y + alpha * d1.y,
+          p2.x - alpha * d2.x,
+          p2.y - alpha * d2.y,
+          p2.x,
+          p2.y,
+        ],
+      })
+    }
+    current = end
+  })
+
+  return out
+}
+
+/**
+ * Turn every explicit straight segment into a cubic whose control points sit on
+ * the line. The shape is unchanged, but each corner now has two draggable
+ * Bézier handles; this is what makes Figma-style handle editing possible on
+ * imported Lucide artwork, which is mostly L/arc segments.
+ */
+export function linesToCubics(commands: PathCommand[]): PathCommand[] {
+  const out: PathCommand[] = []
+  let current: { x: number; y: number } | null = null
+  let start: { x: number; y: number } | null = null
+
+  commands.forEach((command) => {
+    if (command.type === 'M') {
+      current = { x: command.params[0] ?? 0, y: command.params[1] ?? 0 }
+      start = current
+      out.push(command)
+      return
+    }
+
+    if (command.type === 'L' && current) {
+      const end = { x: command.params[0] ?? 0, y: command.params[1] ?? 0 }
+      const dx = end.x - current.x
+      const dy = end.y - current.y
+      if (Math.hypot(dx, dy) > 1e-6) {
+        out.push({
+          type: 'C',
+          params: [
+            current.x + dx / 3,
+            current.y + dy / 3,
+            current.x + (dx * 2) / 3,
+            current.y + (dy * 2) / 3,
+            end.x,
+            end.y,
+          ],
+        })
+      } else {
+        out.push(command)
+      }
+      current = end
+      return
+    }
+
+    if (command.type === 'Z' && current) {
+      // Give the implicit closing edge a straight cubic too, so the start
+      // node has an incoming handle as well.
+      if (start) {
+        const dx = start.x - current.x
+        const dy = start.y - current.y
+        if (Math.hypot(dx, dy) > 1e-6) {
+          out.push({
+            type: 'C',
+            params: [
+              current.x + dx / 3,
+              current.y + dy / 3,
+              current.x + (dx * 2) / 3,
+              current.y + (dy * 2) / 3,
+              start.x,
+              start.y,
+            ],
+          })
+        }
+      }
+      out.push(command)
+      current = start
+      return
+    }
+
+    out.push(command)
+    if (command.type === 'C') {
+      current = { x: command.params[4] ?? 0, y: command.params[5] ?? 0 }
+    }
+  })
+
+  return out
+}
+
 export function pathAnchors(commands: PathCommand[]): EditorAnchor[] {
   const anchors: EditorAnchor[] = []
+  let start: { x: number; y: number } | null = null
   commands.forEach((command, index) => {
+    if (command.type === 'M') {
+      start = { x: command.params[0] ?? 0, y: command.params[1] ?? 0 }
+    }
     if (command.type === 'C') {
       anchors.push({
         id: `p${index}c1`,
@@ -346,13 +535,21 @@ export function pathAnchors(commands: PathCommand[]): EditorAnchor[] {
         y: command.params[3] ?? 0,
         commandIndex: index,
       })
-      anchors.push({
-        id: `p${index}end`,
-        kind: 'end',
-        x: command.params[4] ?? 0,
-        y: command.params[5] ?? 0,
-        commandIndex: index,
-      })
+      const endX = command.params[4] ?? 0
+      const endY = command.params[5] ?? 0
+      const closesOnStart =
+        commands[index + 1]?.type === 'Z' &&
+        start !== null &&
+        Math.hypot(endX - start.x, endY - start.y) < 1e-6
+      if (!closesOnStart) {
+        anchors.push({
+          id: `p${index}end`,
+          kind: 'end',
+          x: endX,
+          y: endY,
+          commandIndex: index,
+        })
+      }
       return
     }
 
@@ -385,6 +582,15 @@ export function movePathAnchor(
   if (command.type === 'M' || command.type === 'L') {
     command.params[0] = (command.params[0] ?? 0) + dx
     command.params[1] = (command.params[1] ?? 0) + dy
+    if (index === 0 && commands[commands.length - 1]?.type === 'Z') {
+      const closing = commands[commands.length - 2]
+      if (closing?.type === 'C') {
+        closing.params[2] = (closing.params[2] ?? 0) + dx
+        closing.params[3] = (closing.params[3] ?? 0) + dy
+        closing.params[4] = (closing.params[4] ?? 0) + dx
+        closing.params[5] = (closing.params[5] ?? 0) + dy
+      }
+    }
   } else if (command.type === 'C') {
     command.params[2] = (command.params[2] ?? 0) + dx
     command.params[3] = (command.params[3] ?? 0) + dy
@@ -408,6 +614,7 @@ export function setPathHandle(
   kind: 'c1' | 'c2',
   x: number,
   y: number,
+  mirror = true,
 ): void {
   const command = commands[index]
   if (!command || command.type !== 'C') return
@@ -418,6 +625,30 @@ export function setPathHandle(
     command.params[2] = x
     command.params[3] = y
   }
+  if (!mirror) return
+
+  const anchor = commandEnd(commands, kind === 'c1' ? index - 1 : index)
+  if (!anchor) return
+
+  const opposite =
+    kind === 'c1' ? commands[index - 1] : commands[index + 1]
+  const oppositeKind: 'c1' | 'c2' = kind === 'c1' ? 'c2' : 'c1'
+
+  if (!opposite || opposite.type !== 'C') {
+    // A closing handle mirrors back onto the first curve's outgoing handle.
+    if (kind === 'c2' && commands[index + 1]?.type === 'Z') {
+      const firstCurve = commands.find((entry) => entry.type === 'C')
+      if (firstCurve?.type === 'C') {
+        firstCurve.params[0] = anchor.x * 2 - x
+        firstCurve.params[1] = anchor.y * 2 - y
+      }
+    }
+    return
+  }
+
+  const offset = oppositeKind === 'c2' ? 2 : 0
+  opposite.params[offset] = anchor.x * 2 - x
+  opposite.params[offset + 1] = anchor.y * 2 - y
 }
 
 /** Splits the segment that starts at `index`; returns false for arcs. */

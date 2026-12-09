@@ -14,6 +14,8 @@ export interface PathElement {
   id: string
   kind: 'path'
   commands: PathCommand[]
+  /** Preserve even-odd holes when a filled icon is converted back to nodes. */
+  fillRule?: 'nonzero' | 'evenodd'
 }
 
 export interface CircleElement {

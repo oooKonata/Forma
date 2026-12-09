@@ -18,8 +18,8 @@ const jump = (id: string) => {
       <p class="skill-eyebrow">Skill</p>
       <h1 class="skill-title">forma-design-system</h1>
       <p class="skill-sub">
-        The written rules this interface is built from — layout, tokens, components and
-        conventions. Read straight from
+        The written rules this interface is built from — the feel, the voice, the
+        layout habits and the small decisions. Read straight from
         <code>.dsh/skills/forma-design-system/SKILL.md</code> · {{ lineCount }} lines.
       </p>
     </header>
