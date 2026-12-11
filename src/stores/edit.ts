@@ -12,12 +12,13 @@ import {
   commandsToD,
   movePathAnchor,
   pathAnchors,
+  pathBounds,
   pathCommandEnd,
-  pathCoordinates,
   pathCorner,
   penPointsToCommands,
   removeCommand,
   scaleCommands,
+  scalePathPoints,
   setPathHandle,
   splitSegment,
   translateCommands,
@@ -741,23 +742,16 @@ export const useEditStore = defineStore('edit', () => {
     cornerFieldsVisible.value = value
   }
 
-  /** Bounding box of any element in canvas units. */
+  /**
+   * Bounding box of the element's path geometry: the stroked centerline,
+   * stroke width excluded. Curve extrema are measured exactly so handles sit on
+   * the widest point of a curve rather than on its control points.
+   */
   const boundsOf = (
     element: EditorElement,
   ): { x: number; y: number; width: number; height: number } | null => {
     if (element.kind === 'path') {
-      const points = pathCoordinates(element.commands)
-      if (!points.length) return null
-      const xs = points.map((entry) => entry.x)
-      const ys = points.map((entry) => entry.y)
-      const x = Math.min(...xs)
-      const y = Math.min(...ys)
-      return {
-        x,
-        y,
-        width: Math.max(...xs) - x,
-        height: Math.max(...ys) - y,
-      }
+      return pathBounds(element.commands)
     }
     if (element.kind === 'circle') {
       return {
@@ -893,18 +887,6 @@ export const useEditStore = defineStore('edit', () => {
     return sameNumber(current.x, original.x) && sameNumber(current.y, original.y)
   })
 
-  /** True when the edited vertex still has its original corner radius. */
-  const vertexRadiusAtBaseline = computed<boolean>(() => {
-    const path = editingPath.value
-    const index = vertexIndex.value
-    const base = path && baseline.value?.elements[path.id]
-    if (!path || index === null || !base || base.kind !== 'path') return true
-    return sameNumber(
-      path.cornerRadii?.[String(index)] ?? 0,
-      base.cornerRadii?.[String(index)] ?? 0,
-    )
-  })
-
   /** Moves the whole selection so its top-left lands on `value` on one axis. */
   const setSelectionPosition = (axis: 'x' | 'y', value: number): void => {
     if (!Number.isFinite(value)) return
@@ -956,7 +938,8 @@ interface ElementBox {
 
   /**
    * Maps `element`'s geometry into `target`, used by the object-selection
-   * handles. The drag snapshot is the source, so repeated moves never compound.
+   * handles. Both boxes describe the path centerline, so the handles follow the
+   * stroked line instead of its outer paint edge.
    * Callers own the snapshot.
    */
   const applyResize = (
@@ -966,15 +949,21 @@ interface ElementBox {
   ): void => {
     const source = boundsOf(element)
     if (!source) return
-    const nextWidth = Math.max(1, target.width)
-    const nextHeight = Math.max(1, target.height)
+    const geometry: ElementBox = {
+      x: target.x,
+      y: target.y,
+      width: Math.max(0.01, target.width),
+      height: Math.max(0.01, target.height),
+    }
+    const nextWidth = geometry.width
+    const nextHeight = geometry.height
     const sx = source.width > 1e-6 ? nextWidth / source.width : 1
     const sy = source.height > 1e-6 ? nextHeight / source.height : 1
     const next = clone(element)
 
     if (next.kind === 'rect') {
-      next.x = target.x
-      next.y = target.y
+      next.x = geometry.x
+      next.y = geometry.y
       next.width = nextWidth
       next.height = nextHeight
       if (!preserveRadii) next.radii = clampRectRadii(next.radii, next)
@@ -985,8 +974,8 @@ interface ElementBox {
       const horizontal = Math.abs(nextWidth - source.width)
       const vertical = Math.abs(nextHeight - source.height)
       let side: number
-      let boxX = target.x
-      let boxY = target.y
+      let boxX = geometry.x
+      let boxY = geometry.y
       if (horizontal > 1e-6 && vertical > 1e-6) {
         side = Math.max(nextWidth, nextHeight)
       } else if (horizontal > 1e-6) {
@@ -998,17 +987,21 @@ interface ElementBox {
       } else {
         side = Math.max(source.width, source.height)
       }
-      next.r = Math.max(0.5, side / 2)
+      next.r = Math.max(0.01, side / 2)
       next.cx = boxX + side / 2
       next.cy = boxY + side / 2
     } else if (next.kind === 'line') {
-      next.x1 = target.x + (next.x1 - source.x) * sx
-      next.x2 = target.x + (next.x2 - source.x) * sx
-      next.y1 = target.y + (next.y1 - source.y) * sy
-      next.y2 = target.y + (next.y2 - source.y) * sy
+      next.x1 = geometry.x + (next.x1 - source.x) * sx
+      next.x2 = geometry.x + (next.x2 - source.x) * sx
+      next.y1 = geometry.y + (next.y1 - source.y) * sy
+      next.y2 = geometry.y + (next.y2 - source.y) * sy
     } else {
       scaleCommands(next.commands, sx, sy, source.x, source.y)
-      translateCommands(next.commands, target.x - source.x, target.y - source.y)
+      translateCommands(
+        next.commands,
+        geometry.x - source.x,
+        geometry.y - source.y,
+      )
     }
     updateElement(element.id, next)
   }
@@ -1027,8 +1020,8 @@ interface ElementBox {
       applyResize(element, {
         x: target.x + (box.x - initialBox.x) * sx,
         y: target.y + (box.y - initialBox.y) * sy,
-        width: Math.max(1, box.width * sx),
-        height: Math.max(1, box.height * sy),
+        width: Math.max(0.01, box.width * sx),
+        height: Math.max(0.01, box.height * sy),
       })
     })
   }
@@ -1107,23 +1100,6 @@ interface ElementBox {
     snapshot()
     const next = clone(path)
     movePathAnchor(next.commands, index, baseEnd.x - current.x, baseEnd.y - current.y)
-    updateElement(next.id, next)
-  }
-
-  const resetVertexRadius = (): void => {
-    const path = editingPath.value
-    const index = vertexIndex.value
-    const baseElement = path && baseline.value?.elements[path.id]
-    if (!path || index === null || !baseElement || baseElement.kind !== 'path') return
-    const baseRadius = baseElement.cornerRadii?.[String(index)] ?? 0
-    const currentRadius = path.cornerRadii?.[String(index)] ?? 0
-    if (baseRadius === currentRadius) return
-    snapshot()
-    const next = clone(path)
-    const radii = { ...(next.cornerRadii ?? {}) }
-    if (baseRadius > 0) radii[String(index)] = baseRadius
-    else delete radii[String(index)]
-    next.cornerRadii = radii
     updateElement(next.id, next)
   }
 
@@ -1228,48 +1204,6 @@ interface ElementBox {
     return pathCommandEnd(path.commands, index)
   })
 
-  /** Stored (parametric) radius of the picked vertex. */
-  const vertexRadius = computed(() => {
-    const path = editingPath.value
-    const index = vertexIndex.value
-    if (!path || index === null) return 0
-    return path.cornerRadii?.[String(index)] ?? 0
-  })
-
-  const vertexRoundable = computed(() => {
-    const path = editingPath.value
-    const index = vertexIndex.value
-    if (!path || index === null) return false
-    return pathCorner(path.commands, index) !== null
-  })
-
-  const vertexRadiusLimit = computed(() => {
-    const path = editingPath.value
-    const index = vertexIndex.value
-    if (!path || index === null) return 0
-    return pathCorner(path.commands, index)?.limit ?? 0
-  })
-
-  /** Sets the picked vertex radius; stored as a parameter, baked on render. */
-  const setVertexRadius = (raw: number): void => {
-    const path = editingPath.value
-    const index = vertexIndex.value
-    if (!path || index === null) return
-    const value = Math.min(
-      vertexRadiusLimit.value,
-      Math.max(0, Number.isFinite(raw) ? raw : 0),
-    )
-    const rounded = roundHundredth(value)
-    if (rounded === (path.cornerRadii?.[String(index)] ?? 0)) return
-    snapshot()
-    const next = clone(path)
-    const radii = { ...(next.cornerRadii ?? {}) }
-    if (rounded > 0) radii[String(index)] = rounded
-    else delete radii[String(index)]
-    next.cornerRadii = radii
-    updateElement(path.id, next)
-  }
-
   /** Moves the picked vertex to an absolute position, like Figma's X/Y fields. */
   const setVertexPosition = (x: number, y: number): void => {
     const path = editingPath.value
@@ -1310,6 +1244,156 @@ interface ElementBox {
         y: anchor.y,
       }))
   })
+
+  /** Corner data for each picked point; vertices that cannot round have limit 0. */
+  const selectedPointsCornerRadii = computed(() => {
+    const path = editingPath.value
+    if (!path) return []
+    return selectedPoints.value.map((entry) => {
+      const corner = pathCorner(path.commands, entry.index)
+      return {
+        index: entry.index,
+        radius: path.cornerRadii?.[String(entry.index)] ?? 0,
+        limit: corner?.limit ?? 0,
+        roundable: corner !== null,
+      }
+    })
+  })
+
+  /** True when at least one picked point is a corner that can take a radius. */
+  const selectedPointsRoundable = computed(() =>
+    selectedPointsCornerRadii.value.some((entry) => entry.roundable),
+  )
+
+  /** True when the picked corners carry different radii, i.e. "Mixed". */
+  const selectedPointsRadiusMixed = computed(() => {
+    const radii = selectedPointsCornerRadii.value
+      .filter((entry) => entry.roundable)
+      .map((entry) => entry.radius)
+    const first = radii[0] ?? 0
+    return radii.some((radius) => !sameNumber(radius, first))
+  })
+
+  /** Shared corner radius of the picked corners; null when they differ. */
+  const selectedPointsRadius = computed<number | null>(() => {
+    const radii = selectedPointsCornerRadii.value
+      .filter((entry) => entry.roundable)
+      .map((entry) => entry.radius)
+    if (!radii.length) return null
+    const first = radii[0] ?? 0
+    return radii.every((radius) => sameNumber(radius, first)) ? first : null
+  })
+
+  /** Largest radius the selected corners can absorb, shared by the input. */
+  const selectedPointsRadiusLimit = computed(() => {
+    const limits = selectedPointsCornerRadii.value
+      .filter((entry) => entry.roundable)
+      .map((entry) => entry.limit)
+    return limits.length ? Math.min(...limits) : 0
+  })
+
+  /** Sets one radius on every picked corner, each clamped to its own limit. */
+  const setSelectedPointsRadius = (raw: number): void => {
+    const path = editingPath.value
+    if (!path) return
+    const entries = selectedPointsCornerRadii.value.filter(
+      (entry) => entry.roundable,
+    )
+    if (!entries.length) return
+    const value = Math.max(0, Number.isFinite(raw) ? raw : 0)
+    const radii = { ...(path.cornerRadii ?? {}) }
+    let changed = false
+    entries.forEach((entry) => {
+      const rounded = roundHundredth(Math.min(entry.limit, value))
+      if (rounded === (radii[String(entry.index)] ?? 0)) return
+      changed = true
+      if (rounded > 0) radii[String(entry.index)] = rounded
+      else delete radii[String(entry.index)]
+    })
+    if (!changed) return
+    snapshot()
+    const next = clone(path)
+    next.cornerRadii = radii
+    updateElement(path.id, next)
+  }
+
+  /**
+   * Radius a picked corner had in the icon as it opened. Primitive baselines
+   * (a rect converted for point editing) started with no stored radii, so their
+   * sharp corners reset to zero.
+   */
+  const baselineCornerRadius = (index: number): number => {
+    const path = editingPath.value
+    const base = path && baseline.value?.elements[path.id]
+    if (!base || base.kind !== 'path') return 0
+    return base.cornerRadii?.[String(index)] ?? 0
+  }
+
+  /** True when every picked corner still has its original radius. */
+  const selectedPointsRadiusAtBaseline = computed<boolean>(() => {
+    const path = editingPath.value
+    const base = path && baseline.value?.elements[path.id]
+    if (!path || !base) return true
+    return selectedPointsCornerRadii.value
+      .filter((entry) => entry.roundable)
+      .every((entry) =>
+        sameNumber(entry.radius, baselineCornerRadius(entry.index)),
+      )
+  })
+
+  /** Restores the picked corners to the radii the icon opened with. */
+  const resetSelectedPointsRadius = (): void => {
+    const path = editingPath.value
+    const base = path && baseline.value?.elements[path.id]
+    if (!path || !base) return
+    const entries = selectedPointsCornerRadii.value.filter(
+      (entry) => entry.roundable,
+    )
+    if (!entries.length) return
+    const radii = { ...(path.cornerRadii ?? {}) }
+    let changed = false
+    entries.forEach((entry) => {
+      const original = baselineCornerRadius(entry.index)
+      if ((radii[String(entry.index)] ?? 0) === original) return
+      changed = true
+      if (original > 0) radii[String(entry.index)] = original
+      else delete radii[String(entry.index)]
+    })
+    if (!changed) return
+    snapshot()
+    const next = clone(path)
+    next.cornerRadii = radii
+    updateElement(path.id, next)
+  }
+
+  /** Bounding box of the picked points, used by the point-edit resize frame. */
+  const selectedPointBounds = computed<ElementBox | null>(() => {
+    const points = selectedPoints.value
+    if (points.length < 2) return null
+    const xs = points.map((point) => point.x)
+    const ys = points.map((point) => point.y)
+    const x = Math.min(...xs)
+    const y = Math.min(...ys)
+    return {
+      x,
+      y,
+      width: Math.max(...xs) - x,
+      height: Math.max(...ys) - y,
+    }
+  })
+
+  /** Scales the picked points (and their handles) from one frame into another. */
+  const applyPointsResize = (
+    initial: PathElement,
+    indices: number[],
+    source: ElementBox,
+    target: ElementBox,
+  ): void => {
+    if (!indices.length) return
+    const next = clone(initial)
+    scalePathPoints(next.commands, indices, source, target)
+    updateElement(next.id, next)
+  }
 
   /** Shared picked-point coordinate; an axis is undefined when points differ. */
   const selectedPointPosition = computed<{ x?: number; y?: number }>(() => {
@@ -1378,7 +1462,6 @@ interface ElementBox {
     layoutAtBaseline,
     radiiAtBaseline,
     vertexPositionAtBaseline,
-    vertexRadiusAtBaseline,
     setSelectionPosition,
     resetSelectionPosition,
     applyResize,
@@ -1423,14 +1506,19 @@ interface ElementBox {
     vertexIndex,
     vertexPosition,
     selectedPoints,
+    selectedPointsRoundable,
+    selectedPointsRadius,
+    selectedPointsRadiusMixed,
+    selectedPointsRadiusLimit,
+    selectedPointsRadiusAtBaseline,
+    setSelectedPointsRadius,
+    resetSelectedPointsRadius,
+    selectedPointBounds,
+    applyPointsResize,
     selectedPointPosition,
     setSelectedPointsPosition,
-    vertexRadius,
-    vertexRoundable,
-    vertexRadiusLimit,
     enterVectorEdit,
     exitVectorEdit,
-    setVertexRadius,
     setVertexPosition,
     baseline,
     captureBaseline,
@@ -1439,7 +1527,6 @@ interface ElementBox {
     resetLayout,
     resetRadii,
     resetVertexPosition,
-    resetVertexRadius,
   }
 })
 

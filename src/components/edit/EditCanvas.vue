@@ -9,6 +9,7 @@ import type {
   EditorElement,
   LineElement,
   PathCommand,
+  PathElement,
   RectElement,
   RectRadii,
 } from '@/types/editor'
@@ -65,6 +66,15 @@ interface ResizeDrag {
   initial: EditorElement[]
 }
 
+interface PointsResizeDrag {
+  kind: 'points-resize'
+  handle: ResizeHandleId
+  start: Point
+  bounds: { x: number; y: number; width: number; height: number }
+  initial: PathElement
+  indices: number[]
+}
+
 interface MarqueeDrag {
   kind: 'marquee'
   start: Point
@@ -78,6 +88,7 @@ type Drag =
   | MarqueeDrag
   | MoveDrag
   | PenDrag
+  | PointsResizeDrag
   | ResizeDrag
 
 const store = useEditStore()
@@ -100,6 +111,8 @@ const {
   selectedAnchorId,
   selectedAnchorIds,
   selectionBounds,
+  selectedPointBounds,
+  selectedPoints,
   vectorEditId,
 } = storeToRefs(store)
 
@@ -263,8 +276,14 @@ const penHandleDots = computed(() => {
   )
 })
 
-/** Union bbox of the selection (single objects keep their own box). */
-const bounds = computed(() => selectionBounds.value)
+/**
+ * Frame box: the object's stroked centerline in object mode, the hull of the
+ * picked points while editing points. Stroke width deliberately stays out of
+ * it so the handles sit on the line that is drawn.
+ */
+const bounds = computed(() =>
+  vectorEditing.value ? selectedPointBounds.value : selectionBounds.value,
+)
 
 /** Only the four corners get a visible handle, like Figma's object selection. */
 const objectHandles = computed<
@@ -285,7 +304,7 @@ const objectHandles = computed<
 const handleAt = (
   point: Point,
 ): { id: ResizeHandleId; x: number; y: number } | null => {
-  if (!showObjectHandles.value) return null
+  if (!showResizeBox.value) return null
   const box = bounds.value
   if (!box) return null
   const cornerTolerance = screen(10)
@@ -350,6 +369,14 @@ const showObjectHandles = computed(
     selected.value !== null && tool.value === 'select' && !vectorEditing.value,
 )
 
+/** Resize frame: the object box, or the hull of a multi-point selection. */
+const showResizeBox = computed(
+  () =>
+    tool.value === 'select' &&
+    bounds.value !== null &&
+    (vectorEditing.value || showObjectHandles.value),
+)
+
 const POINT_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(
   `<svg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'>
 <path d='M3 2v11.2l3.1-3.1 2.4 5.1 2.5-1.2-2.4-5.1H13.4Z' fill='#fff' stroke='#000' stroke-width='1.2' stroke-linejoin='round'/>
@@ -378,8 +405,14 @@ const hoverCursor = ref<string | null>(null)
 
 const cursorForPoint = (raw: Point): string | null => {
   if (tool.value !== 'select') return null
-  // While editing points, vertices own the cursor and no object cursor shows.
-  if (vectorEditing.value) return hitAnchor(raw) ? POINT_CURSOR : null
+  // Point editing: the multi-point frame resizes, otherwise vertices own the
+  // cursor and no object cursor shows.
+  if (vectorEditing.value) {
+    if (hitAnchor(raw)) return POINT_CURSOR
+    const handle = handleAt(raw)
+    if (handle) return HANDLE_CURSORS[handle.id]
+    return null
+  }
   if (!selected.value || !bounds.value) return null
   const box = bounds.value
   const handle = handleAt(raw)
@@ -421,13 +454,16 @@ const onPointerLeave = (): void => {
  * alt resizes symmetrically around the box center.
  */
 const resizeBounds = (
-  current: ResizeDrag,
+  current: {
+    handle: ResizeHandleId
+    bounds: { x: number; y: number; width: number; height: number }
+  },
   pointer: Point,
   proportional: boolean,
   symmetric: boolean,
+  minSize = 1,
 ): { x: number; y: number; width: number; height: number } => {
   const start = current.bounds
-  const minSize = 1
   const centerX = start.x + start.width / 2
   const centerY = start.y + start.height / 2
   let left = start.x
@@ -824,27 +860,53 @@ const onPointerDown = (event: PointerEvent): void => {
     return
   }
 
-  const objectHandle = handleAt(raw)
-  if (objectHandle && selected.value && bounds.value) {
-    store.snapshot()
-    drag.value = {
-      kind: 'resize',
-      handle: objectHandle.id,
-      start: point,
-      bounds: { ...bounds.value },
-      initial: selectedElements.value.map(clone),
-    }
-    stage.value?.setPointerCapture(event.pointerId)
-    return
-  }
-
   const anchor = hitAnchor(raw)
   const element = selected.value
+  // In point-edit mode a point under the cursor always wins over a corner of
+  // the multi-point frame, so picking a hull vertex never turns into a resize.
+  const objectHandle = vectorEditing.value && anchor ? null : handleAt(raw)
+  if (objectHandle && bounds.value) {
+    // While editing points the frame belongs to the picked points, not to the
+    // object: scaling them is the point-mode equivalent of resizing a box.
+    if (vectorEditing.value) {
+      const path = store.editingPath
+      const indices = selectedPoints.value.map((entry) => entry.index)
+      if (path && indices.length > 1) {
+        store.snapshot()
+        drag.value = {
+          kind: 'points-resize',
+          handle: objectHandle.id,
+          start: point,
+          bounds: { ...bounds.value },
+          initial: clone(path),
+          indices,
+        }
+        stage.value?.setPointerCapture(event.pointerId)
+        return
+      }
+    } else if (element) {
+      store.snapshot()
+      drag.value = {
+        kind: 'resize',
+        handle: objectHandle.id,
+        start: point,
+        bounds: { ...bounds.value },
+        initial: selectedElements.value.map(clone),
+      }
+      stage.value?.setPointerCapture(event.pointerId)
+      return
+    }
+  }
+
   if (anchor && element) {
     if (vectorEditing.value) stage.value?.classList.add('is-point-dragging')
     // Dragging an already multi-picked point keeps the point selection.
     if (!selectedAnchorIds.value.includes(anchor.id)) {
-      store.selectAnchor(anchor.id)
+      if (vectorEditing.value && event.shiftKey && anchor.kind === 'end') {
+        store.selectAnchors([anchor.id], true)
+      } else {
+        store.selectAnchor(anchor.id)
+      }
     }
     // Touching a corner handle reveals the per-corner fields, like Figma.
     if (anchor.kind === 'radius') store.setCornerFieldsVisible(true)
@@ -895,8 +957,10 @@ const onPointerDown = (event: PointerEvent): void => {
 
   drag.value = {
     kind: 'marquee',
-    start: point,
-    current: point,
+    // Marquee is a cursor measurement: snapping would shrink it to the grid and
+    // stop it from selecting what the user actually swept over.
+    start: raw,
+    current: raw,
     additive: event.shiftKey,
   }
   stage.value?.setPointerCapture(event.pointerId)
@@ -968,8 +1032,26 @@ const onPointerMove = (event: PointerEvent): void => {
     return
   }
 
+  if (current.kind === 'points-resize') {
+    store.applyPointsResize(
+      current.initial,
+      current.indices,
+      current.bounds,
+      // Points can sit much closer than 1 unit; keep the same handle logic but
+      // allow the hull to stay small.
+      resizeBounds(
+        current,
+        snapPoint(raw),
+        event.shiftKey || sizeLinked.value,
+        event.altKey,
+        0.01,
+      ),
+    )
+    return
+  }
+
   if (current.kind === 'marquee') {
-    current.current = point
+    current.current = raw
     return
   }
 
@@ -1162,24 +1244,23 @@ const onDoubleClick = (event: MouseEvent): void => {
       return
     }
     if (tool.value !== 'select') return
-    insertPointAt(event)
-    if (!id) store.exitVectorEdit()
+    // Only a double-click on the outline adds a vertex and stays; anywhere
+    // else — including the empty interior of a closed path — leaves point
+    // editing so the object is no longer trapped in its edit frame.
+    if (!insertPointAt(event)) store.exitVectorEdit()
     return
   }
-  // Outside point editing, a double-click on a path or line opens it.
+  // Outside point editing, any shape opens for point editing: paths, lines,
+  // rects and circles are all converted (and restored if left untouched).
   if (tool.value !== 'select') return
   const id = elementIdAt(event)
   if (!id) return
-  const element = elements.value.find((entry) => entry.id === id)
-  if (!element) return
-  if (element.kind === 'path' || element.kind === 'line') {
-    store.enterVectorEdit(element.id)
-  }
+  store.enterVectorEdit(id)
 }
 
-const insertPointAt = (event: MouseEvent): void => {
+const insertPointAt = (event: MouseEvent): boolean => {
   const element = selected.value
-  if (!element || element.kind !== 'path' || tool.value !== 'select') return
+  if (!element || element.kind !== 'path' || tool.value !== 'select') return false
   const point = toUnits(event)
   const tolerance = 8 / Math.max(scale.value, 0.01)
 
@@ -1192,7 +1273,9 @@ const insertPointAt = (event: MouseEvent): void => {
       bestIndex = i
     }
   }
-  if (bestIndex >= 0) store.insertPoint(bestIndex)
+  if (bestIndex < 0) return false
+  store.insertPoint(bestIndex)
+  return true
 }
 
 const distanceToSegment = (
@@ -1532,7 +1615,7 @@ const elementClass = (id: string): string => {
         :style="{ strokeWidth: screen(1) }"
       />
 
-      <g v-if="showObjectHandles && bounds" class="object-box">
+      <g v-if="showResizeBox && bounds" class="object-box">
         <rect
           class="object-frame"
           :x="bounds.x"
@@ -1614,7 +1697,7 @@ const elementClass = (id: string): string => {
     </svg>
 
     <div
-      v-if="showObjectHandles && bounds"
+      v-if="showResizeBox && bounds"
       class="size-chip"
       :style="sizeChipStyle"
     >

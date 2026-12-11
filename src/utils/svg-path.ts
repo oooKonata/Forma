@@ -638,17 +638,61 @@ function cornerFrame(
   commands: PathCommand[],
   index: number,
 ): CornerFrame | null {
-  if (index <= 0) return null
-  const prev = commands[index - 1]
+  if (index < 0) return null
   const current = commands[index]
-  const next = commands[index + 1]
-  if (!prev || !current || !next) return null
-  if (current.type !== 'L' || next.type !== 'L') return null
-  if (prev.type !== 'M' && prev.type !== 'L') return null
-  const a = commandEnd(commands, index - 1)
+  const first = commands[0]
+  const last = commands[commands.length - 1]
+  // A single closed subpath: its start point (M) is a corner too, joined by the
+  // closing Z edge, and the last L before the Z is a corner as well.
+  const closed =
+    first?.type === 'M' &&
+    last?.type === 'Z' &&
+    commands.filter((command) => command.type === 'M').length === 1
+
+  let prevPoint: Point | null = null
+  let nextPoint: Point | null = null
+
+  if (index === 0) {
+    if (!closed || current?.type !== 'M') return null
+    const next = commands[1]
+    if (next?.type !== 'L') return null
+    // A path may repeat the start point with an explicit L before Z (the
+    // conversion of a sharp rect does). That L is the straight edge into M, so
+    // measure the incoming direction from the point in front of it.
+    let previousIndex = commands.length - 2
+    const start = commandEnd(commands, 0)
+    const closing = commandEnd(commands, previousIndex)
+    if (
+      previousIndex > 1 &&
+      commands[previousIndex]?.type === 'L' &&
+      start &&
+      closing &&
+      Math.hypot(closing.x - start.x, closing.y - start.y) < 1e-6
+    ) {
+      previousIndex -= 1
+    }
+    prevPoint = commandEnd(commands, previousIndex)
+    nextPoint = commandEnd(commands, 1)
+  } else {
+    const prev = commands[index - 1]
+    const next = commands[index + 1]
+    if (!prev || !current || !next) return null
+    if (current.type !== 'L') return null
+    if (next.type !== 'L' && next.type !== 'Z') return null
+    if (next.type === 'Z' && !closed) return null
+    if (prev.type !== 'M' && prev.type !== 'L') return null
+    prevPoint = commandEnd(commands, index - 1)
+    nextPoint =
+      next.type === 'Z'
+        ? commandEnd(commands, 0)
+        : commandEnd(commands, index + 1)
+  }
+  if (!prevPoint || !nextPoint) return null
+
+  const a = prevPoint
   const v = commandEnd(commands, index)
-  const b = commandEnd(commands, index + 1)
-  if (!a || !v || !b) return null
+  const b = nextPoint
+  if (!v) return null
   const lenA = Math.hypot(v.x - a.x, v.y - a.y)
   const lenB = Math.hypot(b.x - v.x, b.y - v.y)
   if (lenA < 1e-4 || lenB < 1e-4) return null
@@ -700,9 +744,28 @@ export function applyCornerRadii(
   if (!radii || !Object.keys(radii).length) return commands
   const out: PathCommand[] = []
   let incomingTrim = 0
+  const closedSingle =
+    commands[0]?.type === 'M' &&
+    commands[commands.length - 1]?.type === 'Z' &&
+    commands.filter((command) => command.type === 'M').length === 1
+  // A sharp rect's converted path repeats M through a final L before Z. That L
+  // only exists so the left edge is an explicit segment; once the start point
+  // is rounded, keeping it would draw a straight cut across the new arc.
+  const closingIndex = commands.length - 2
+  const startPoint = commandEnd(commands, 0)
+  const closingPoint = commandEnd(commands, closingIndex)
+  const duplicateClosing =
+    closedSingle &&
+    commands[closingIndex]?.type === 'L' &&
+    !!startPoint &&
+    !!closingPoint &&
+    Math.hypot(closingPoint.x - startPoint.x, closingPoint.y - startPoint.y) < 1e-6
+  let startRounded = false
   commands.forEach((command, index) => {
+    if (startRounded && duplicateClosing && index === closingIndex) return
     const requested = radii[String(index)] ?? 0
-    if (index > 0 && command.type === 'L' && requested > 0) {
+    const startCorner = closedSingle && index === 0 && command.type === 'M'
+    if ((command.type === 'L' || startCorner) && requested > 0) {
       const frame = cornerFrame(commands, index)
       const dMax = frame ? Math.min(frame.lenA - incomingTrim, frame.lenB) / 2 : 0
       const d = frame ? Math.min(requested / frame.tanHalf, dMax) : 0
@@ -713,7 +776,8 @@ export function applyCornerRadii(
         const by = frame.y + frame.wy * d
         const radius = d * frame.tanHalf
         const cross = frame.ux * frame.wy - frame.uy * frame.wx
-        out.push({ type: 'L', params: [ax, ay] })
+        if (startCorner) startRounded = true
+        out.push({ type: startCorner ? 'M' : 'L', params: [ax, ay] })
         out.push({
           type: 'A',
           params: [radius, radius, 0, 0, cross > 0 ? 1 : 0, bx, by],
@@ -771,6 +835,83 @@ export function movePathAnchor(
   if (next?.type === 'C') {
     next.params[0] = (next.params[0] ?? 0) + dx
     next.params[1] = (next.params[1] ?? 0) + dy
+  }
+}
+
+/**
+ * Scales selected end points (and the bezier handles attached to them) about
+ * a source box into a target box. Unselected points stay put, which is what
+ * lets a point marquee be stretched like an object selection.
+ */
+export function scalePathPoints(
+  commands: PathCommand[],
+  indices: Iterable<number>,
+  source: { x: number; y: number; width: number; height: number },
+  target: { x: number; y: number; width: number; height: number },
+): void {
+  const sx = source.width > 1e-6 ? target.width / source.width : 1
+  const sy = source.height > 1e-6 ? target.height / source.height : 1
+  const mapX = (value: number): number => target.x + (value - source.x) * sx
+  const mapY = (value: number): number => target.y + (value - source.y) * sy
+  const closed = commands[commands.length - 1]?.type === 'Z'
+  const start = commands[0]
+  const closing = closed ? commands[commands.length - 2] : undefined
+  // Only a contour whose closing segment really lands on `M` shares that
+  // vertex; a `Z` straight-line close ends on its own anchor instead.
+  const closingEndsOnStart = (() => {
+    if (!start || start.type !== 'M' || !closing) return false
+    const end =
+      closing.type === 'C'
+        ? point(closing.params[4] ?? 0, closing.params[5] ?? 0)
+        : closing.type === 'A'
+          ? point(closing.params[5] ?? 0, closing.params[6] ?? 0)
+          : closing.type === 'L'
+            ? point(closing.params[0] ?? 0, closing.params[1] ?? 0)
+            : null
+    if (!end) return false
+    return (
+      Math.hypot(end.x - (start.params[0] ?? 0), end.y - (start.params[1] ?? 0)) <
+      1e-6
+    )
+  })()
+
+  for (const index of indices) {
+    const command = commands[index]
+    if (!command || command.type === 'Z') continue
+
+    if (command.type === 'C') {
+      command.params[2] = mapX(command.params[2] ?? 0)
+      command.params[3] = mapY(command.params[3] ?? 0)
+      command.params[4] = mapX(command.params[4] ?? 0)
+      command.params[5] = mapY(command.params[5] ?? 0)
+    } else if (command.type === 'A') {
+      command.params[5] = mapX(command.params[5] ?? 0)
+      command.params[6] = mapY(command.params[6] ?? 0)
+    } else {
+      command.params[0] = mapX(command.params[0] ?? 0)
+      command.params[1] = mapY(command.params[1] ?? 0)
+    }
+
+    const outgoing = commands[index + 1]
+    if (outgoing?.type === 'C') {
+      outgoing.params[0] = mapX(outgoing.params[0] ?? 0)
+      outgoing.params[1] = mapY(outgoing.params[1] ?? 0)
+    }
+
+    if (index === 0 && closingEndsOnStart) {
+      if (closing?.type === 'C') {
+        closing.params[2] = mapX(closing.params[2] ?? 0)
+        closing.params[3] = mapY(closing.params[3] ?? 0)
+        closing.params[4] = mapX(closing.params[4] ?? 0)
+        closing.params[5] = mapY(closing.params[5] ?? 0)
+      } else if (closing?.type === 'A') {
+        closing.params[5] = mapX(closing.params[5] ?? 0)
+        closing.params[6] = mapY(closing.params[6] ?? 0)
+      } else if (closing?.type === 'L') {
+        closing.params[0] = mapX(closing.params[0] ?? 0)
+        closing.params[1] = mapY(closing.params[1] ?? 0)
+      }
+    }
   }
 }
 
@@ -872,7 +1013,129 @@ export function removeCommand(
   return true
 }
 
-/** Every numeric coordinate a path touches, for the bounds check. */
+/**
+ * Extrema parameters of one cubic axis. The derivative is
+ * `3 * (a t² + b t + c)`, so its quadratic roots are the only interior
+ * points where the curve can turn around.
+ */
+function cubicExtrema(
+  p0: number,
+  p1: number,
+  p2: number,
+  p3: number,
+): number[] {
+  const a = -p0 + 3 * p1 - 3 * p2 + p3
+  const b = 2 * (p0 - 2 * p1 + p2)
+  const c = p1 - p0
+  const roots: number[] = []
+  const epsilon = 1e-9
+  if (Math.abs(a) < epsilon) {
+    if (Math.abs(b) > epsilon) roots.push(-c / b)
+  } else {
+    const discriminant = b * b - 4 * a * c
+    if (discriminant >= 0) {
+      const root = Math.sqrt(discriminant)
+      roots.push((-b + root) / (2 * a), (-b - root) / (2 * a))
+    }
+  }
+  return roots.filter((t) => t > epsilon && t < 1 - epsilon)
+}
+
+function cubicAt(
+  p0: number,
+  p1: number,
+  p2: number,
+  p3: number,
+  t: number,
+): number {
+  const u = 1 - t
+  return (
+    u * u * u * p0 +
+    3 * u * u * t * p1 +
+    3 * u * t * t * p2 +
+    t * t * t * p3
+  )
+}
+
+/**
+ * Exact bounding box of the path centerline (curve extrema included, stroke
+ * excluded). Arcs are measured through the same cubic conversion the
+ * renderer-facing code uses.
+ */
+export function pathBounds(commands: PathCommand[]): {
+  x: number
+  y: number
+  width: number
+  height: number
+} | null {
+  const flat = arcToCubics(commands)
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  let current: Point | null = null
+  let start: Point = point(0, 0)
+
+  const include = (x: number, y: number): void => {
+    minX = Math.min(minX, x)
+    minY = Math.min(minY, y)
+    maxX = Math.max(maxX, x)
+    maxY = Math.max(maxY, y)
+  }
+
+  flat.forEach((command) => {
+    switch (command.type) {
+      case 'M':
+        current = point(command.params[0] ?? 0, command.params[1] ?? 0)
+        start = current
+        include(current.x, current.y)
+        break
+      case 'L':
+        current = point(command.params[0] ?? 0, command.params[1] ?? 0)
+        include(current.x, current.y)
+        break
+      case 'C': {
+        const from = current ?? point(0, 0)
+        const x0 = from.x
+        const y0 = from.y
+        const x1 = command.params[0] ?? 0
+        const y1 = command.params[1] ?? 0
+        const x2 = command.params[2] ?? 0
+        const y2 = command.params[3] ?? 0
+        const x3 = command.params[4] ?? 0
+        const y3 = command.params[5] ?? 0
+        include(x0, y0)
+        include(x3, y3)
+        // A curve can turn on either axis at different parameter values, so
+        // both root sets must be sampled to catch every extreme point.
+        const extrema = [
+          ...cubicExtrema(x0, x1, x2, x3),
+          ...cubicExtrema(y0, y1, y2, y3),
+        ]
+        extrema.forEach((t) =>
+          include(cubicAt(x0, x1, x2, x3, t), cubicAt(y0, y1, y2, y3, t)),
+        )
+        current = point(x3, y3)
+        break
+      }
+      case 'Z':
+        current = start
+        break
+      default:
+        break
+    }
+  })
+
+  if (!Number.isFinite(minX) || !Number.isFinite(minY)) return null
+  return {
+    x: minX,
+    y: minY,
+    width: maxX - minX,
+    height: maxY - minY,
+  }
+}
+
+/** End-point coordinate of every drawing command (handles excluded). */
 export function pathCoordinates(commands: PathCommand[]): Point[] {
   return commands
     .filter((command) => command.type !== 'Z')

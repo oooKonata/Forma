@@ -82,21 +82,33 @@ const {
   radiusLimit,
   sizeLinked,
 } = storeToRefs(editor)
-const {
-  vectorEditId,
-  vertexPosition,
-  vertexRadius,
-  vertexRadiusLimit,
-  vertexRoundable,
-} = storeToRefs(editor)
+const { vectorEditId, vertexPosition } = storeToRefs(editor)
 
 const editingVector = computed(() => vectorEditId.value !== null)
 
 /** The inspector always lists Color/Layout/Corner/Stroke; availability is CSS only. */
 const hasSelection = computed(() => selected.value !== null)
 const selectionIsRect = computed(() => selected.value?.kind === 'rect')
-const canEditRadius = computed(
-  () => hasSelection.value && selectionIsRect.value,
+/**
+ * Corner radius is shared by both modes: a rect's four corners in normal mode,
+ * or every picked corner while editing points.
+ */
+const canEditRadius = computed(() => {
+  if (!hasSelection.value) return false
+  if (editingVector.value) return editor.selectedPointsRoundable
+  return selectionIsRect.value
+})
+/** Value shown by the single Corner radius field, mode-aware. */
+const cornerMixed = computed(() =>
+  editingVector.value ? editor.selectedPointsRadiusMixed : mixedCorners.value,
+)
+const cornerLimit = computed(() =>
+  editingVector.value ? editor.selectedPointsRadiusLimit : radiusLimit.value,
+)
+const cornerAtBaseline = computed(() =>
+  editingVector.value
+    ? editor.selectedPointsRadiusAtBaseline
+    : editor.radiiAtBaseline,
 )
 /** Minimal hint explaining the disabled corner field on shapes without corners. */
 const cornerHint = computed(() =>
@@ -236,22 +248,32 @@ const resetStrokeField = (event: Event): void => {
 }
 
 /** Linked mode edits every corner at once; the four fields edit them apart. */
-const radiusValue = (): string =>
-  String(Number((cornerRadius.value ?? 0).toFixed(2)))
+const radiusValue = (): string => {
+  const value = editingVector.value
+    ? (editor.selectedPointsRadius ?? 0)
+    : (cornerRadius.value ?? 0)
+  return String(Number(value.toFixed(2)))
+}
 
 /**
- * Nothing selected -> empty (placeholder "0"). Non-rect geometry cannot carry
- * radii, so it stays a grey disabled "0"; split corners show a "Mixed" gap.
+ * Nothing selected -> empty (placeholder "0"). Geometry without corners stays a
+ * grey disabled "0"; mixed corners show an empty "Mixed" gap.
  */
 const radiusFieldValue = (): string => {
   if (!hasSelection.value) return ''
   if (!canEditRadius.value) return '0'
-  return mixedCorners.value ? '' : radiusValue()
+  if (cornerMixed.value) return ''
+  return radiusValue()
+}
+
+const applyRadius = (value: number): void => {
+  if (editingVector.value) editor.setSelectedPointsRadius(value)
+  else editor.setCornerRadius(value)
 }
 
 const setRadiusFromField = (event: Event): void => {
   if (!canEditRadius.value) return
-  commitNumber(event, (value) => editor.setCornerRadius(value))
+  commitNumber(event, applyRadius)
 }
 
 const resetRadiusField = (event: Event): void => {
@@ -335,18 +357,6 @@ const resetVertexPoint = (axis: 'x' | 'y', event: Event): void => {
   ;(event.target as HTMLInputElement).value = vertexPoint(axis)
 }
 
-const vertexRadiusValue = (): string =>
-  String(Number((vertexRadius.value ?? 0).toFixed(2)))
-
-const setVertexRadiusFromField = (event: Event): void => {
-  if (!vertexRoundable.value) return
-  commitNumber(event, (value) => editor.setVertexRadius(value))
-}
-
-const resetVertexRadiusField = (event: Event): void => {
-  ;(event.target as HTMLInputElement).value = vertexRadiusValue()
-}
-
 const toggleCorners = () => {
   editor.setCornerFieldsVisible(!cornerFieldsVisible.value)
 }
@@ -385,11 +395,11 @@ const nudgeSize = (axis: 'width' | 'height', event: KeyboardEvent): void => {
 }
 
 const nudgeRadius = (event: KeyboardEvent): void => {
-  nudgeNumber(
-    event,
-    () => cornerRadius.value ?? 0,
-    (value) => editor.setCornerRadius(value),
-  )
+  if (!canEditRadius.value) return
+  nudgeNumber(event, () => {
+    if (editingVector.value) return editor.selectedPointsRadius ?? 0
+    return cornerRadius.value ?? 0
+  }, applyRadius)
 }
 
 const nudgeCorner = (index: number, event: KeyboardEvent): void => {
@@ -422,14 +432,6 @@ const nudgeVertexPoint = (axis: 'x' | 'y', event: KeyboardEvent): void => {
   const delta = event.key === 'ArrowUp' ? step : -step
   editor.nudge(axis === 'x' ? delta : 0, axis === 'y' ? delta : 0)
   ;(event.target as HTMLInputElement).value = vertexPoint(axis)
-}
-
-const nudgeVertexRadius = (event: KeyboardEvent): void => {
-  nudgeNumber(
-    event,
-    () => vertexRadius.value ?? 0,
-    (value) => editor.setVertexRadius(value),
-  )
 }
 
 const destinationOptions = computed(() => {
@@ -725,54 +727,6 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div v-if="editingVector && vertexRoundable" class="field">
-          <div class="field-head">
-            <span class="field-label">Corner radius</span>
-          <button
-            type="button"
-            class="field-reset"
-            title="Reset to the icon's original value"
-            v-if="vertexRoundable && !editor.vertexRadiusAtBaseline"
-            @click="editor.resetVertexRadius()"
-          >
-            Reset
-          </button>
-        </div>
-
-          <label class="input-box">
-            <span class="field-leading">
-              <svg
-                class="control-mark"
-                viewBox="0 0 16 16"
-                aria-hidden="true"
-              >
-                <path
-                  d="M13 3H7a4 4 0 0 0-4 4v6"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                />
-              </svg>
-            </span>
-            <input
-              class="field-number"
-              type="text"
-              inputmode="decimal" autocomplete="off"
-              min="0"
-              :max="vertexRadiusLimit"
-              step="0.5"
-              :value="vertexRadiusValue()"
-              title="Point corner radius"
-              aria-label="Point corner radius"
-              @focus="selectAllText"
-              @input="setVertexRadiusFromField"
-              @blur="resetVertexRadiusField"
-              @keydown="nudgeVertexRadius"
-            />
-          </label>
-        </div>
-
         <div class="field">
           <div class="field-head">
           <span class="field-label">Color</span>
@@ -910,7 +864,7 @@ onBeforeUnmount(() => {
             type="button"
             class="field-reset"
             title="Reset to the icon's original value"
-            v-if="canEditRadius && !editor.radiiAtBaseline"
+            v-if="canEditRadius && !cornerAtBaseline"
             @click="editor.resetRadii()"
           >
             Reset
@@ -933,20 +887,20 @@ onBeforeUnmount(() => {
                 </span>
                 <input
                   class="field-number"
-                  :class="{ 'is-mixed': canEditRadius && mixedCorners }"
+                  :class="{ 'is-mixed': canEditRadius && cornerMixed }"
                   type="text"
                   inputmode="decimal" autocomplete="off"
                   min="0"
-                  :max="radiusLimit"
+                  :max="cornerLimit"
                   step="0.5"
                   :disabled="!canEditRadius"
                   :placeholder="
-                    canEditRadius && mixedCorners ? 'Mixed' : '0'
+                    canEditRadius && cornerMixed ? 'Mixed' : '0'
                   "
                   :value="radiusFieldValue()"
                   title="Corner radius"
                   :aria-label="
-                    mixedCorners ? 'Corner radius (mixed)' : 'Corner radius'
+                    cornerMixed ? 'Corner radius (mixed)' : 'Corner radius'
                   "
                   @focus="selectAllText"
                   @input="setRadiusFromField"
@@ -977,7 +931,7 @@ onBeforeUnmount(() => {
                     type="text"
                     inputmode="decimal" autocomplete="off"
                     min="0"
-                    :max="radiusLimit"
+                    :max="cornerLimit"
                     step="0.5"
                     :value="cornerValue(corner.index)"
                     :title="`${corner.label} corner`"
