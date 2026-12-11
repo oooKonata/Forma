@@ -10,11 +10,13 @@ import type {
   LineElement,
   PathCommand,
   RectElement,
+  RectRadii,
 } from '@/types/editor'
+import { RECT_RADIUS_MAX, clampRectRadii, rectRadii } from '@/utils/rect-path'
 import {
   commandsToD,
   movePathAnchor,
-  pathCoordinates,
+  pathAnchors,
   penPointsToCommands,
   setPathHandle,
 } from '@/utils/svg-path'
@@ -29,6 +31,8 @@ interface AnchorDrag {
   anchor: EditorAnchor
   start: Point
   initial: EditorElement
+  /** A click without movement must not create an undo step. */
+  moved: boolean
 }
 
 interface DrawDrag {
@@ -40,7 +44,8 @@ interface DrawDrag {
 interface MoveDrag {
   kind: 'move'
   start: Point
-  initial: EditorElement
+  /** Every object that takes part in the drag (multi selection moves together). */
+  initial: EditorElement[]
   moved: boolean
 }
 
@@ -50,7 +55,30 @@ interface PenDrag {
   start: Point
 }
 
-type Drag = AnchorDrag | DrawDrag | MoveDrag | PenDrag
+type ResizeHandleId = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w'
+
+interface ResizeDrag {
+  kind: 'resize'
+  handle: ResizeHandleId
+  start: Point
+  bounds: { x: number; y: number; width: number; height: number }
+  initial: EditorElement[]
+}
+
+interface MarqueeDrag {
+  kind: 'marquee'
+  start: Point
+  current: Point
+  additive: boolean
+}
+
+type Drag =
+  | AnchorDrag
+  | DrawDrag
+  | MarqueeDrag
+  | MoveDrag
+  | PenDrag
+  | ResizeDrag
 
 const store = useEditStore()
 const {
@@ -66,12 +94,22 @@ const {
   snap,
   snapStep,
   showGrid,
+  sizeLinked,
+  selectedIds,
+  selectedElements,
   selectedAnchorId,
+  selectedAnchorIds,
+  selectionBounds,
+  vectorEditId,
 } = storeToRefs(store)
+
+const vectorEditing = computed(() => vectorEditId.value !== null)
 
 const stage = ref<HTMLDivElement | null>(null)
 const svg = ref<SVGSVGElement | null>(null)
 const drag = ref<Drag | null>(null)
+/** Guard so the dblclick that ends a pen path cannot reopen it for editing. */
+let penEndedAt = 0
 const hoverId = ref<string | null>(null)
 const canvasScale = ref(1)
 let resizeObserver: ResizeObserver | null = null
@@ -144,7 +182,7 @@ const draft = computed<EditorElement | null>(() => {
       y,
       width,
       height,
-      rx: Math.min(store.defaultRadius, width / 2, height / 2),
+      radii: clampRectRadii(store.defaultRadii, { width, height }),
     }
     return rect
   }
@@ -225,47 +263,283 @@ const penHandleDots = computed(() => {
   )
 })
 
-const bounds = computed(() => {
-  const element = selected.value
-  if (!element) return null
-  if (element.kind === 'path') {
-    const points = pathCoordinates(element.commands)
-    if (!points.length) return null
-    const xs = points.map((entry) => entry.x)
-    const ys = points.map((entry) => entry.y)
-    return {
-      x: Math.min(...xs),
-      y: Math.min(...ys),
-      width: Math.max(...xs) - Math.min(...xs),
-      height: Math.max(...ys) - Math.min(...ys),
+/** Union bbox of the selection (single objects keep their own box). */
+const bounds = computed(() => selectionBounds.value)
+
+/** Only the four corners get a visible handle, like Figma's object selection. */
+const objectHandles = computed<
+  { id: ResizeHandleId; x: number; y: number }[]
+>(() => {
+  const box = bounds.value
+  if (!box) return []
+  const { x, y, width, height } = box
+  return [
+    { id: 'nw', x, y },
+    { id: 'ne', x: x + width, y },
+    { id: 'se', x: x + width, y: y + height },
+    { id: 'sw', x, y: y + height },
+  ]
+})
+
+/** Hovering anywhere near an edge line resizes; no midpoint handle needed. */
+const handleAt = (
+  point: Point,
+): { id: ResizeHandleId; x: number; y: number } | null => {
+  if (!showObjectHandles.value) return null
+  const box = bounds.value
+  if (!box) return null
+  const cornerTolerance = screen(10)
+  let best: { id: ResizeHandleId; x: number; y: number } | null = null
+  let bestDistance = cornerTolerance
+  objectHandles.value.forEach((handle) => {
+    const distance = Math.hypot(handle.x - point.x, handle.y - point.y)
+    if (distance <= bestDistance) {
+      best = handle
+      bestDistance = distance
+    }
+  })
+  if (best) return best
+
+  const edgeTolerance = screen(6)
+  const left = box.x
+  const right = box.x + box.width
+  const top = box.y
+  const bottom = box.y + box.height
+  const degenerateWidth = box.width < 0.5
+  const degenerateHeight = box.height < 0.5
+
+  if (degenerateHeight) {
+    if (Math.abs(point.x - left) <= edgeTolerance) {
+      return { id: 'w', x: left, y: top }
+    }
+    if (Math.abs(point.x - right) <= edgeTolerance) {
+      return { id: 'e', x: right, y: top }
+    }
+    return null
+  }
+  if (degenerateWidth) {
+    if (Math.abs(point.y - top) <= edgeTolerance) {
+      return { id: 'n', x: left, y: top }
+    }
+    if (Math.abs(point.y - bottom) <= edgeTolerance) {
+      return { id: 's', x: left, y: bottom }
+    }
+    return null
+  }
+
+  const withinX = point.x >= left && point.x <= right
+  const withinY = point.y >= top && point.y <= bottom
+  if (withinY && Math.abs(point.x - left) <= edgeTolerance) {
+    return { id: 'w', x: left, y: top + box.height / 2 }
+  }
+  if (withinY && Math.abs(point.x - right) <= edgeTolerance) {
+    return { id: 'e', x: right, y: top + box.height / 2 }
+  }
+  if (withinX && Math.abs(point.y - top) <= edgeTolerance) {
+    return { id: 'n', x: left + box.width / 2, y: top }
+  }
+  if (withinX && Math.abs(point.y - bottom) <= edgeTolerance) {
+    return { id: 's', x: left + box.width / 2, y: bottom }
+  }
+  return null
+}
+
+/** Object handles only exist while the whole shape (not points) is selected. */
+const showObjectHandles = computed(
+  () =>
+    selected.value !== null && tool.value === 'select' && !vectorEditing.value,
+)
+
+const POINT_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'>
+<path d='M3 2v11.2l3.1-3.1 2.4 5.1 2.5-1.2-2.4-5.1H13.4Z' fill='#fff' stroke='#000' stroke-width='1.2' stroke-linejoin='round'/>
+<g fill='none' stroke-linecap='round' stroke-linejoin='round'>
+<path d='M20.5 16.4v8M16.4 20.4h8.2' stroke='#fff' stroke-width='3'/>
+<path d='M20.5 16.4l-1.7 1.8M20.5 16.4l1.7 1.8M20.5 24.4l-1.7-1.8M20.5 24.4l1.7-1.8M16.4 20.4l1.8-1.7M16.4 20.4l1.8 1.7M24.6 20.4l-1.8-1.7M24.6 20.4l-1.8 1.7' stroke='#fff' stroke-width='3'/>
+<path d='M20.5 16.4v8M16.4 20.4h8.2' stroke='#111' stroke-width='1.3'/>
+<path d='M20.5 16.4l-1.7 1.8M20.5 16.4l1.7 1.8M20.5 24.4l-1.7-1.8M20.5 24.4l1.7-1.8M16.4 20.4l1.8-1.7M16.4 20.4l1.8 1.7M24.6 20.4l-1.8-1.7M24.6 20.4l-1.8 1.7' stroke='#111' stroke-width='1.3'/>
+</g>
+</svg>`,
+)}") 3 2, move`
+
+const HANDLE_CURSORS: Record<ResizeHandleId, string> = {
+  nw: 'nwse-resize',
+  n: 'ns-resize',
+  ne: 'nesw-resize',
+  e: 'ew-resize',
+  se: 'nwse-resize',
+  s: 'ns-resize',
+  sw: 'nesw-resize',
+  w: 'ew-resize',
+}
+
+/** Cursor shown while hovering the selected object's edges and handles. */
+const hoverCursor = ref<string | null>(null)
+
+const cursorForPoint = (raw: Point): string | null => {
+  if (tool.value !== 'select') return null
+  // While editing points, vertices own the cursor and no object cursor shows.
+  if (vectorEditing.value) return hitAnchor(raw) ? POINT_CURSOR : null
+  if (!selected.value || !bounds.value) return null
+  const box = bounds.value
+  const handle = handleAt(raw)
+  if (handle) return HANDLE_CURSORS[handle.id]
+  // Stay forgiving outside the 7px handles: the whole edge band reacts too,
+  // which is how Figma's resize cursors feel.
+  const band = 10 / Math.max(scale.value, 0.01)
+  const nearLeft = Math.abs(raw.x - box.x) <= band
+  const nearRight = Math.abs(raw.x - (box.x + box.width)) <= band
+  const nearTop = Math.abs(raw.y - box.y) <= band
+  const nearBottom = Math.abs(raw.y - (box.y + box.height)) <= band
+  const withinX = raw.x >= box.x - band && raw.x <= box.x + box.width + band
+  const withinY = raw.y >= box.y - band && raw.y <= box.y + box.height + band
+  // Degenerate bounds (lines) only resize along their length.
+  if (box.height < 0.5) return nearLeft || nearRight ? 'ew-resize' : null
+  if (box.width < 0.5) return nearTop || nearBottom ? 'ns-resize' : null
+  const westEdge = nearLeft && withinY
+  const eastEdge = nearRight && withinY
+  const northEdge = nearTop && withinX
+  const southEdge = nearBottom && withinX
+  if ((westEdge || eastEdge) && (northEdge || southEdge)) {
+    return (westEdge && northEdge) || (eastEdge && southEdge)
+      ? 'nwse-resize'
+      : 'nesw-resize'
+  }
+  if (westEdge || eastEdge) return 'ew-resize'
+  if (northEdge || southEdge) return 'ns-resize'
+  return null
+}
+
+const onPointerLeave = (): void => {
+  penCursor.value = null
+  hoverCursor.value = null
+  hoverId.value = null
+}
+
+/**
+ * Target box for a handle drag: shift keeps the aspect ratio on corners and
+ * alt resizes symmetrically around the box center.
+ */
+const resizeBounds = (
+  current: ResizeDrag,
+  pointer: Point,
+  proportional: boolean,
+  symmetric: boolean,
+): { x: number; y: number; width: number; height: number } => {
+  const start = current.bounds
+  const minSize = 1
+  const centerX = start.x + start.width / 2
+  const centerY = start.y + start.height / 2
+  let left = start.x
+  let top = start.y
+  let right = start.x + start.width
+  let bottom = start.y + start.height
+  const west = current.handle.includes('w')
+  const east = current.handle.includes('e')
+  const north = current.handle.includes('n')
+  const south = current.handle.includes('s')
+
+  if (symmetric) {
+    if (west) {
+      left = Math.min(pointer.x, centerX - minSize / 2)
+      right = centerX * 2 - left
+    }
+    if (east) {
+      right = Math.max(pointer.x, centerX + minSize / 2)
+      left = centerX * 2 - right
+    }
+    if (north) {
+      top = Math.min(pointer.y, centerY - minSize / 2)
+      bottom = centerY * 2 - top
+    }
+    if (south) {
+      bottom = Math.max(pointer.y, centerY + minSize / 2)
+      top = centerY * 2 - bottom
+    }
+  } else {
+    if (west) left = Math.min(pointer.x, right - minSize)
+    if (east) right = Math.max(pointer.x, left + minSize)
+    if (north) top = Math.min(pointer.y, bottom - minSize)
+    if (south) bottom = Math.max(pointer.y, top + minSize)
+  }
+  let width = right - left
+  let height = bottom - top
+
+  if (
+    proportional &&
+    (west || east || north || south) &&
+    start.width > 0 &&
+    start.height > 0
+  ) {
+    const horizontal = west || east
+    const vertical = north || south
+    const sx = width / start.width
+    const sy = height / start.height
+    // Corners follow the dominant drag axis; an edge drag scales the other
+    // dimension by the same factor so the lock also works from side handles.
+    const factor =
+      horizontal && vertical
+        ? Math.abs(sx - 1) >= Math.abs(sy - 1)
+          ? sx
+          : sy
+        : horizontal
+          ? sx
+          : sy
+    width = Math.max(minSize, start.width * factor)
+    height = Math.max(minSize, start.height * factor)
+    if (symmetric) {
+      left = centerX - width / 2
+      right = centerX + width / 2
+      top = centerY - height / 2
+      bottom = centerY + height / 2
+    } else {
+      if (west) left = right - width
+      else right = left + width
+      if (north) top = bottom - height
+      else bottom = top + height
     }
   }
-  if (element.kind === 'circle') {
-    return {
-      x: element.cx - element.r,
-      y: element.cy - element.r,
-      width: element.r * 2,
-      height: element.r * 2,
-    }
-  }
-  if (element.kind === 'rect') {
-    return {
-      x: element.x,
-      y: element.y,
-      width: element.width,
-      height: element.height,
-    }
-  }
+  return { x: left, y: top, width, height }
+}
+
+const boxOf = (from: Point, to: Point) => ({
+  x: Math.min(from.x, to.x),
+  y: Math.min(from.y, to.y),
+  width: Math.abs(to.x - from.x),
+  height: Math.abs(to.y - from.y),
+})
+
+const marqueePreview = computed(() => {
+  const current = drag.value
+  if (!current || current.kind !== 'marquee') return null
+  return boxOf(current.start, current.current)
+})
+
+const sizeChipText = computed(() => {
+  const box = bounds.value
+  if (!box) return ''
+  return `${box.width.toFixed(2)} × ${box.height.toFixed(2)}`
+})
+
+const sizeChipStyle = computed(() => {
+  const box = bounds.value
+  if (!box) return {}
   return {
-    x: Math.min(element.x1, element.x2),
-    y: Math.min(element.y1, element.y2),
-    width: Math.abs(element.x2 - element.x1),
-    height: Math.abs(element.y2 - element.y1),
+    left: `${(box.x + box.width / 2) * scale.value}px`,
+    top: `${(box.y + box.height) * scale.value + 8}px`,
   }
 })
 
 const visibleAnchors = computed<EditorAnchor[]>(() => {
-  if (selected.value?.kind !== 'path') return anchors.value
+  const element = selected.value
+  if (!element) return []
+  // Object mode shows whole-object handles; point anchors belong to edit mode.
+  if (!vectorEditing.value) {
+    return element.kind === 'rect'
+      ? anchors.value.filter((anchor) => anchor.kind === 'radius')
+      : []
+  }
+  if (element.kind !== 'path') return anchors.value
   const active = selectedAnchorId.value
   return anchors.value.filter((anchor) => {
     if (anchor.kind === 'end' || (anchor.kind !== 'c1' && anchor.kind !== 'c2')) {
@@ -377,7 +651,7 @@ const hitAnchor = (point: Point): EditorAnchor | null => {
 }
 
 const clampRectRadius = (rect: RectElement): void => {
-  rect.rx = Math.min(rect.rx ?? 0, rect.width / 2, rect.height / 2)
+  rect.radii = clampRectRadii(rect.radii, rect)
 }
 
 const applyAnchorDrag = (
@@ -425,14 +699,18 @@ const applyAnchorDrag = (
         { x: 1, y: -1 },
       ]
       const direction = directions[anchor.corner] ?? { x: 1, y: 1 }
-      const startRadius = initial.kind === 'rect' ? (initial.rx ?? 0) : 0
+      const startRadius = initial.kind === 'rect' ? (rectRadii(initial)[anchor.corner] ?? 0) : 0
+      // The handle is inset from the corner by the current radius, so pulling it
+      // further out (against the inset direction) makes the corner rounder.
       const raw =
         startRadius +
         ((pointer.x - anchor.x) * direction.x +
           (pointer.y - anchor.y) * direction.y) /
           2
-      const limit = Math.min(12, next.width / 2, next.height / 2)
-      next.rx = clamp(Math.round(raw * 2) / 2, 0, limit)
+      const limit = Math.min(RECT_RADIUS_MAX, next.width / 2, next.height / 2)
+      const radii = [...next.radii] as RectRadii
+      radii[anchor.corner] = clamp(Math.round(raw * 2) / 2, 0, limit)
+      next.radii = radii
       return next
     }
 
@@ -526,10 +804,16 @@ const onPointerDown = (event: PointerEvent): void => {
         8 / Math.max(scale.value, 0.01)
     ) {
       store.penFinish(true)
+      penEndedAt = performance.now()
       return
     }
+    // A double-click sends a second click to the same snapped point; keep one.
+    const last = penPoints.value[penPoints.value.length - 1]
+    if (last && last.x === point.x && last.y === point.y) return
     store.penAddPoint({ x: point.x, y: point.y })
-    drag.value = { kind: 'pen', index: penPoints.value.length - 1, start: point }
+    // Compare against the raw press position: `point` is snapped, so a click
+    // that never moves would otherwise look like a multi-pixel drag.
+    drag.value = { kind: 'pen', index: penPoints.value.length - 1, start: raw }
     stage.value?.setPointerCapture(event.pointerId)
     return
   }
@@ -540,16 +824,37 @@ const onPointerDown = (event: PointerEvent): void => {
     return
   }
 
+  const objectHandle = handleAt(raw)
+  if (objectHandle && selected.value && bounds.value) {
+    store.snapshot()
+    drag.value = {
+      kind: 'resize',
+      handle: objectHandle.id,
+      start: point,
+      bounds: { ...bounds.value },
+      initial: selectedElements.value.map(clone),
+    }
+    stage.value?.setPointerCapture(event.pointerId)
+    return
+  }
+
   const anchor = hitAnchor(raw)
   const element = selected.value
   if (anchor && element) {
-    store.selectAnchor(anchor.id)
-    store.snapshot()
+    if (vectorEditing.value) stage.value?.classList.add('is-point-dragging')
+    // Dragging an already multi-picked point keeps the point selection.
+    if (!selectedAnchorIds.value.includes(anchor.id)) {
+      store.selectAnchor(anchor.id)
+    }
+    // Touching a corner handle reveals the per-corner fields, like Figma.
+    if (anchor.kind === 'radius') store.setCornerFieldsVisible(true)
+    if (vectorEditing.value) hoverCursor.value = POINT_CURSOR
     drag.value = {
       kind: 'anchor',
       anchor,
       start: point,
       initial: clone(element),
+      moved: false,
     }
     stage.value?.setPointerCapture(event.pointerId)
     return
@@ -559,20 +864,64 @@ const onPointerDown = (event: PointerEvent): void => {
   const holder = target?.closest('[data-element-id]') as HTMLElement | null
   const id = holder?.dataset.elementId
   if (id) {
-    if (selected.value?.id !== id) store.select(id)
-    const initial = elements.value.find((entry) => entry.id === id)
-    if (!initial) return
-    drag.value = { kind: 'move', start: point, initial: clone(initial), moved: false }
+    if (!selectedIds.value.includes(id)) {
+      if (event.shiftKey) store.selectMany([id], true)
+      else store.select(id)
+    }
+    const initial = selectedElements.value.map(clone)
+    if (!initial.length) return
+    drag.value = { kind: 'move', start: point, initial, moved: false }
     stage.value?.setPointerCapture(event.pointerId)
     return
   }
-  store.select(null)
+
+  // Once selected, anywhere inside the object drags it, even without a fill.
+  // While editing points the interior is left free for point marquees.
+  if (
+    !vectorEditing.value &&
+    selected.value &&
+    bounds.value &&
+    insideBox(raw, bounds.value)
+  ) {
+    drag.value = {
+      kind: 'move',
+      start: point,
+      initial: selectedElements.value.map(clone),
+      moved: false,
+    }
+    stage.value?.setPointerCapture(event.pointerId)
+    return
+  }
+
+  drag.value = {
+    kind: 'marquee',
+    start: point,
+    current: point,
+    additive: event.shiftKey,
+  }
+  stage.value?.setPointerCapture(event.pointerId)
 }
+
+const insideBox = (
+  point: Point,
+  box: { x: number; y: number; width: number; height: number },
+): boolean =>
+  point.x >= box.x &&
+  point.x <= box.x + box.width &&
+  point.y >= box.y &&
+  point.y <= box.y + box.height
 
 const onPointerMove = (event: PointerEvent): void => {
   const raw = toUnits(event)
   const point = snapPoint(raw)
   const current = drag.value
+
+  // A release the stage never heard (fast click, lost capture, leaving the
+  // window) must not leave the resize stuck under the cursor.
+  if (current && event.pointerType === 'mouse' && event.buttons === 0) {
+    finishDrag(event)
+    return
+  }
 
   if (tool.value === 'pen' && (!current || current.kind !== 'pen')) {
     penCursor.value = point
@@ -584,6 +933,7 @@ const onPointerMove = (event: PointerEvent): void => {
         '[data-element-id]',
       ) as HTMLElement | null
       hoverId.value = holder?.dataset.elementId ?? null
+      hoverCursor.value = cursorForPoint(raw)
     }
     return
   }
@@ -595,14 +945,50 @@ const onPointerMove = (event: PointerEvent): void => {
 
   if (current.kind === 'pen') {
     const distance = Math.hypot(raw.x - current.start.x, raw.y - current.start.y)
-    if (distance > 2 / Math.max(scale.value, 0.01)) {
+    // 4 CSS px of slop keeps a plain click from sprouting tangent handles.
+    if (distance > 4 / Math.max(scale.value, 0.01)) {
       store.setPenHandle(current.index, raw)
     }
     penCursor.value = null
     return
   }
 
+  if (current.kind === 'resize') {
+    store.applyResizeSelection(
+      current.initial,
+      current.bounds,
+      // Snap the edges being pulled to the same 0.5 grid the draw/move paths use.
+      resizeBounds(
+        current,
+        snapPoint(raw),
+        event.shiftKey || sizeLinked.value,
+        event.altKey,
+      ),
+    )
+    return
+  }
+
+  if (current.kind === 'marquee') {
+    current.current = point
+    return
+  }
+
   const delta = { x: point.x - current.start.x, y: point.y - current.start.y }
+
+  if (current.kind === 'anchor') {
+    const handleLike =
+      current.anchor.kind === 'c1' ||
+      current.anchor.kind === 'c2' ||
+      current.anchor.kind === 'radius'
+    const moved = handleLike
+      ? raw.x !== current.start.x || raw.y !== current.start.y
+      : delta.x !== 0 || delta.y !== 0
+    if (!moved) return
+    if (!current.moved) {
+      store.snapshot()
+      current.moved = true
+    }
+  }
 
   if (current.kind === 'move') {
     if (delta.x === 0 && delta.y === 0) return
@@ -610,10 +996,25 @@ const onPointerMove = (event: PointerEvent): void => {
       store.snapshot()
       current.moved = true
     }
-    store.updateElement(
-      current.initial.id,
-      shiftElement(current.initial, delta.x, delta.y),
-    )
+    current.initial.forEach((entry) => {
+      store.updateElement(entry.id, shiftElement(entry, delta.x, delta.y))
+    })
+    return
+  }
+
+  if (
+    selectedAnchorIds.value.length > 1 &&
+    current.anchor.kind === 'end' &&
+    current.initial.kind === 'path'
+  ) {
+    const list = pathAnchors(current.initial.commands)
+    const next = clone(current.initial)
+    selectedAnchorIds.value.forEach((anchorId) => {
+      const entry = list.find((candidate) => candidate.id === anchorId)
+      if (!entry || entry.commandIndex === undefined) return
+      movePathAnchor(next.commands, entry.commandIndex, delta.x, delta.y)
+    })
+    store.updateElement(next.id, next)
     return
   }
 
@@ -654,17 +1055,129 @@ const finishDraw = (): void => {
   drag.value = null
 }
 
-const onPointerUp = (event: PointerEvent): void => {
-  if (!drag.value) return
-  if (drag.value.kind === 'draw') finishDraw()
+const finishMarquee = (current: MarqueeDrag): void => {
+  const box = boxOf(current.start, current.current)
+  const travelled = Math.hypot(
+    current.current.x - current.start.x,
+    current.current.y - current.start.y,
+  )
+  // A plain click clears the selection; a drag selects what it touches.
+  if (travelled * scale.value < 3) {
+    // A plain click clears points without leaving point editing.
+    if (vectorEditing.value) {
+      if (!current.additive) store.selectAnchor(null)
+    } else if (!current.additive) {
+      store.select(null)
+    }
+    return
+  }
+
+  if (vectorEditing.value) {
+    const ids = visibleAnchors.value
+      .filter((anchor) => anchor.kind === 'end')
+      .filter((anchor) => insideBox(anchor, box))
+      .map((anchor) => anchor.id)
+    store.selectAnchors(ids, current.additive)
+    return
+  }
+
+  const ids = elements.value
+    .filter((element) => {
+      const elementBox = store.boundsOf(element)
+      if (!elementBox) return false
+      return (
+        elementBox.x + elementBox.width >= box.x &&
+        elementBox.x <= box.x + box.width &&
+        elementBox.y + elementBox.height >= box.y &&
+        elementBox.y <= box.y + box.height
+      )
+    })
+    .map((element) => element.id)
+  store.selectMany(ids, current.additive)
+}
+
+/**
+ * Ends whatever drag is running. Also used as a safety net for releases the
+ * stage never hears (fast click, lost pointer capture, window left), so a
+ * resize can never keep following the cursor after the button is up.
+ */
+const finishDrag = (event: PointerEvent | null): void => {
+  stage.value?.classList.remove('is-point-dragging')
+  hoverCursor.value = null
+  const current = drag.value
+  if (!current) return
+  if (current.kind === 'draw') finishDraw()
+  if (current.kind === 'marquee') finishMarquee(current)
   drag.value = null
   if (tool.value === 'pen') penCursor.value = null
-  if (stage.value?.hasPointerCapture(event.pointerId)) {
+  if (
+    event &&
+    stage.value?.hasPointerCapture(event.pointerId)
+  ) {
     stage.value.releasePointerCapture(event.pointerId)
   }
 }
 
+const onPointerUp = (event: PointerEvent): void => {
+  finishDrag(event)
+}
+
+const onWindowPointerEnd = (event: PointerEvent): void => {
+  if (drag.value) finishDrag(event)
+}
+
+const onWindowBlur = (): void => {
+  if (drag.value) finishDrag(null)
+}
+
+/** Hit-tests the dblclick target; pointer capture can retarget it to the stage. */
+const elementIdAt = (event: MouseEvent): string | null => {
+  const direct = (event.target as Element | null)?.closest(
+    '[data-element-id]',
+  ) as HTMLElement | null
+  if (direct?.dataset.elementId) return direct.dataset.elementId
+  for (const hit of document.elementsFromPoint(event.clientX, event.clientY)) {
+    const holder = hit.closest('[data-element-id]') as HTMLElement | null
+    if (holder?.dataset.elementId) return holder.dataset.elementId
+  }
+  return null
+}
+
 const onDoubleClick = (event: MouseEvent): void => {
+  // Pen: the double-click point is the final vertex; finish instead of adding
+  // another point, and ignore the synthetic dblclick right after a close.
+  if (tool.value === 'pen') {
+    store.penFinish()
+    penEndedAt = performance.now()
+    return
+  }
+  if (performance.now() - penEndedAt < 400) return
+  // In point editing, a double-click on the path adds a vertex; a double-click
+  // elsewhere leaves point editing and selects whatever sits under the cursor.
+  if (vectorEditId.value) {
+    const id = elementIdAt(event)
+    if (id && id !== vectorEditId.value) {
+      store.exitVectorEdit()
+      store.select(id)
+      return
+    }
+    if (tool.value !== 'select') return
+    insertPointAt(event)
+    if (!id) store.exitVectorEdit()
+    return
+  }
+  // Outside point editing, a double-click on a path or line opens it.
+  if (tool.value !== 'select') return
+  const id = elementIdAt(event)
+  if (!id) return
+  const element = elements.value.find((entry) => entry.id === id)
+  if (!element) return
+  if (element.kind === 'path' || element.kind === 'line') {
+    store.enterVectorEdit(element.id)
+  }
+}
+
+const insertPointAt = (event: MouseEvent): void => {
   const element = selected.value
   if (!element || element.kind !== 'path' || tool.value !== 'select') return
   const point = toUnits(event)
@@ -808,11 +1321,30 @@ const onKeyDown = (event: KeyboardEvent): void => {
   if (meta) return
 
   if (event.key === 'Escape') {
-    store.penCancel()
-    store.setTool('select')
+    // Escape is owned by the canvas while the editor is open. Always consume it
+    // so the editor shell cannot navigate back to the library once the last
+    // level of selection has been cleared.
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    if (tool.value === 'pen') {
+      store.penFinish()
+      store.setTool('select')
+      return
+    }
+    // Step out one level at a time: point → point-edit mode → object → canvas.
+    if (vectorEditId.value) {
+      if (selectedAnchorIds.value.length || selectedAnchorId.value) {
+        store.selectAnchor(null)
+      } else {
+        store.exitVectorEdit()
+      }
+      return
+    }
+    if (selectedIds.value.length) store.select(null)
     return
   }
   if (event.key === 'Enter' && tool.value === 'pen') {
+    event.preventDefault()
     store.penFinish()
     return
   }
@@ -822,7 +1354,7 @@ const onKeyDown = (event: KeyboardEvent): void => {
     const anchor = anchors.value.find((entry) => entry.id === anchorId)
     if (anchor?.commandIndex !== undefined && selected.value?.kind === 'path') {
       store.deleteAnchor(anchor.commandIndex)
-    } else {
+    } else if (!vectorEditId.value) {
       store.removeSelected()
     }
     return
@@ -833,7 +1365,7 @@ const onKeyDown = (event: KeyboardEvent): void => {
     store.setTool(toolKey)
     return
   }
-  const step = event.shiftKey ? 1 : 0.5
+  const step = event.shiftKey ? 1 : event.altKey ? 0.1 : 0.5
   const moves: Record<string, [number, number]> = {
     ArrowLeft: [-step, 0],
     ArrowRight: [step, 0],
@@ -843,6 +1375,8 @@ const onKeyDown = (event: KeyboardEvent): void => {
   const move = moves[event.key]
   if (move) {
     event.preventDefault()
+    // In point editing the arrows nudge the selected points, not the object.
+    if (vectorEditId.value && !selectedAnchorIds.value.length) return
     store.nudge(move[0], move[1])
   }
 }
@@ -854,6 +1388,9 @@ const measure = (): void => {
 
 onMounted(() => {
   window.addEventListener('keydown', onKeyDown)
+  window.addEventListener('pointerup', onWindowPointerEnd)
+  window.addEventListener('pointercancel', onWindowPointerEnd)
+  window.addEventListener('blur', onWindowBlur)
   measure()
   resizeObserver = new ResizeObserver(measure)
   if (svg.value) resizeObserver.observe(svg.value)
@@ -861,6 +1398,9 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeyDown)
+  window.removeEventListener('pointerup', onWindowPointerEnd)
+  window.removeEventListener('pointercancel', onWindowPointerEnd)
+  window.removeEventListener('blur', onWindowBlur)
   resizeObserver?.disconnect()
 })
 
@@ -879,12 +1419,20 @@ const elementClass = (id: string): string => {
   <div
     ref="stage"
     class="edit-canvas"
-    :class="`tool-${tool}`"
+    :class="[
+      `tool-${tool}`,
+      { 'is-object-mode': showObjectHandles, 'is-filled': paint === 'fill' },
+    ]"
+    :style="{
+      cursor: hoverCursor ?? undefined,
+      '--point-cursor': POINT_CURSOR,
+      '--draft-color': color,
+    }"
     @pointerdown="onPointerDown"
     @pointermove="onPointerMove"
     @pointerup="onPointerUp"
     @pointercancel="onPointerUp"
-    @pointerleave="penCursor = null"
+    @pointerleave="onPointerLeave"
     @dblclick="onDoubleClick"
     @contextmenu.prevent
   >
@@ -923,11 +1471,17 @@ const elementClass = (id: string): string => {
           '--stroke-width': paint === 'fill' ? 0 : strokeWidth,
         }"
       >
-        <EditElement
-          :element="element"
-          class="hit-area"
-          :stroke-width="screen(10)"
-        />
+        <EditElement :element="element" />
+      </g>
+
+      <!-- Outlines live above every object, like the selection frame, so an
+           upper layer can never hide the selected path. -->
+      <g
+        v-for="element in selectedElements"
+        :key="`outline-${element.id}`"
+        class="selection-outline"
+        :style="{ strokeWidth: screen(2) }"
+      >
         <EditElement :element="element" />
       </g>
 
@@ -968,20 +1522,39 @@ const elementClass = (id: string): string => {
         />
       </g>
 
-      <g v-if="bounds && selected?.kind !== 'path'" class="selection-box">
+      <rect
+        v-if="marqueePreview"
+        class="marquee"
+        :x="marqueePreview.x"
+        :y="marqueePreview.y"
+        :width="marqueePreview.width"
+        :height="marqueePreview.height"
+        :style="{ strokeWidth: screen(1) }"
+      />
+
+      <g v-if="showObjectHandles && bounds" class="object-box">
         <rect
+          class="object-frame"
           :x="bounds.x"
           :y="bounds.y"
           :width="bounds.width"
           :height="bounds.height"
-          :style="{
-            strokeWidth: screen(1),
-            strokeDasharray: `${screen(4)} ${screen(4)}`,
-          }"
+          :style="{ strokeWidth: screen(1) }"
+        />
+        <rect
+          v-for="handle in objectHandles"
+          :key="`object-${handle.id}`"
+          class="object-handle"
+          :data-handle="handle.id"
+          :x="handle.x - screen(3.5)"
+          :y="handle.y - screen(3.5)"
+          :width="screen(7)"
+          :height="screen(7)"
+          :style="{ strokeWidth: screen(1) }"
         />
       </g>
 
-      <g v-if="selected" class="anchors">
+      <g v-if="selected && visibleAnchors.length" class="anchors">
         <line
           v-for="line in handleLines"
           :key="`line-${line.id}`"
@@ -1025,7 +1598,12 @@ const elementClass = (id: string): string => {
           <circle
             v-else
             class="anchor"
-            :class="{ 'is-picked': anchor.id === selectedAnchorId }"
+            :class="{
+              'is-picked': anchor.id === selectedAnchorId,
+              'is-multi':
+                anchor.id !== selectedAnchorId &&
+                selectedAnchorIds.includes(anchor.id),
+            }"
             :cx="anchor.x"
             :cy="anchor.y"
             :r="screen(5.5)"
@@ -1034,6 +1612,14 @@ const elementClass = (id: string): string => {
         </template>
       </g>
     </svg>
+
+    <div
+      v-if="showObjectHandles && bounds"
+      class="size-chip"
+      :style="sizeChipStyle"
+    >
+      {{ sizeChipText }}
+    </div>
   </div>
 </template>
 
@@ -1092,25 +1678,22 @@ const elementClass = (id: string): string => {
   stroke-width: var(--stroke-width, 2);
   stroke-linecap: round;
   stroke-linejoin: round;
-  pointer-events: none;
-  cursor: pointer;
+  /* Unfilled objects are only clickable on their stroke, so stacked shapes
+     that have no fill let clicks fall through to the layer below. */
+  pointer-events: stroke;
+  /* Cursor comes from the canvas so edge-resize cursors win over the object. */
+  cursor: inherit;
 }
 
-.hit-area {
-  fill: transparent;
-  stroke: transparent;
-  pointer-events: all;
-  cursor: pointer;
+.is-filled .element {
+  pointer-events: visiblePainted;
 }
 
-.element.is-hover {
-  stroke: var(--accent);
-}
-
+/* New shapes preview in the inspector colour, not the UI accent. */
 .draft,
 .pen-draft {
   fill: none;
-  stroke: var(--accent);
+  stroke: var(--draft-color, var(--accent));
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -1130,10 +1713,77 @@ const elementClass = (id: string): string => {
   fill: var(--paper-card);
 }
 
-.selection-box rect {
+.object-frame {
   fill: none;
-  stroke: var(--accent);
-  opacity: 0.7;
+  stroke: #0d99ff;
+  pointer-events: none;
+}
+
+/* A selected object keeps a blue outline over its own paint, so the path is
+   legible in both object selection and point editing. */
+.selection-outline {
+  fill: none;
+  stroke: #0d99ff;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.marquee {
+  fill: rgba(13, 153, 255, 0.08);
+  stroke: #0d99ff;
+  pointer-events: none;
+}
+
+.anchor.is-multi {
+  fill: #0d99ff;
+  stroke: #0d99ff;
+}
+
+/* The per-corner radius dots are part of the object selection UI. */
+.is-object-mode .anchor.radius {
+  stroke: #0d99ff;
+}
+
+.object-handle {
+  fill: var(--paper-raised, #ffffff);
+  stroke: #0d99ff;
+}
+
+.object-handle[data-handle='n'],
+.object-handle[data-handle='s'] {
+  cursor: ns-resize;
+}
+
+.object-handle[data-handle='e'],
+.object-handle[data-handle='w'] {
+  cursor: ew-resize;
+}
+
+.object-handle[data-handle='nw'],
+.object-handle[data-handle='se'] {
+  cursor: nwse-resize;
+}
+
+.object-handle[data-handle='ne'],
+.object-handle[data-handle='sw'] {
+  cursor: nesw-resize;
+}
+
+.size-chip {
+  position: absolute;
+  z-index: 4;
+  transform: translate(-50%, 0);
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: #0d99ff;
+  color: #fff;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  white-space: nowrap;
   pointer-events: none;
 }
 

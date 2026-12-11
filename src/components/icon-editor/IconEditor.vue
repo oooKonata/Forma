@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import type { IconNode } from 'lucide'
 import FormSelect from '@/components/FormSelect.vue'
@@ -8,12 +8,16 @@ import OverlayScrollbar from '@/components/OverlayScrollbar.vue'
 import EditCanvas from '@/components/edit/EditCanvas.vue'
 import EditToolbar from '@/components/edit/EditToolbar.vue'
 import UiIcon from '@/components/UiIcon.vue'
-import { PRESET_COLORS, STROKE_MAX, STROKE_MIN, STROKE_STEP } from '@/constants/settings'
+import {
+  STROKE_MAX,
+  STROKE_MIN,
+  STROKE_STEP,
+  clampStroke,
+} from '@/constants/settings'
 import { useLibraryStore, slugify } from '@/stores/library'
 import { useSettingsStore } from '@/stores/settings'
 import { useEditStore } from '@/stores/edit'
 import { elementsToNodes, nodesToElements } from '@/utils/icon-nodes'
-import { contrastOn } from '@/utils/color'
 import type {
   CustomCategoryId,
   IconPaint,
@@ -68,10 +72,63 @@ const library = useLibraryStore()
 const settings = useSettingsStore()
 const editor = useEditStore()
 const { customCategories, libraries, customLibraries } = storeToRefs(library)
-const { color, paint, strokeWidth, cornerRadius, radiusEditable } = storeToRefs(editor)
+const { color, paint, strokeWidth, selected, elementBounds } =
+  storeToRefs(editor)
+const {
+  cornerRadius,
+  cornerRadii,
+  mixedCorners,
+  cornerFieldsVisible,
+  radiusLimit,
+  sizeLinked,
+} = storeToRefs(editor)
+const {
+  vectorEditId,
+  vertexPosition,
+  vertexRadius,
+  vertexRadiusLimit,
+  vertexRoundable,
+} = storeToRefs(editor)
 
-/** Fixed scale: resizing a rect must never rescale the radius thumb. */
-const RADIUS_MAX = 10
+const editingVector = computed(() => vectorEditId.value !== null)
+
+/** The inspector always lists Color/Layout/Corner/Stroke; availability is CSS only. */
+const hasSelection = computed(() => selected.value !== null)
+const selectionIsRect = computed(() => selected.value?.kind === 'rect')
+const canEditRadius = computed(
+  () => hasSelection.value && selectionIsRect.value,
+)
+/** Minimal hint explaining the disabled corner field on shapes without corners. */
+const cornerHint = computed(() =>
+  hasSelection.value && !canEditRadius.value ? 'No corners' : undefined,
+)
+const canEditStroke = computed(
+  () => hasSelection.value && paint.value === 'stroke',
+)
+
+/** Focusing an input selects its current value so typing replaces it. */
+const selectAllText = (event: Event): void => {
+  const input = event.target as HTMLInputElement | null
+  if (input && input.value) input.select()
+}
+
+/**
+ * Commits every valid number to the store but leaves the typed text (like "1.")
+ * in place while the field has focus, so decimals can be entered past the point
+ * where the store would normalize them.
+ */
+const commitNumber = (
+  event: Event,
+  apply: (value: number) => void,
+): void => {
+  const input = event.target as HTMLInputElement
+  const raw = input.value
+  const value = Number(raw)
+  if (raw.trim() !== '' && Number.isFinite(value)) apply(value)
+  nextTick(() => {
+    if (document.activeElement === input) input.value = raw
+  })
+}
 
 const name = ref(props.initialName)
 const libraryId = ref<LibraryId>(props.initialLibraryId)
@@ -88,21 +145,16 @@ const propertiesViewport = ref<HTMLElement | null>(null)
 const stageViewport = ref<HTMLElement | null>(null)
 const formViewport = ref<HTMLElement | null>(null)
 
-/** Appearance controls: the library sidebar's exact Color / Stroke UI plus radius. */
-const colorGrid = ref<HTMLElement | null>(null)
+/** Appearance controls: the inspector's field — a small label over one well. */
+const colorField = ref<HTMLElement | null>(null)
 const pickerOpen = ref(false)
 
-const isCustomColor = computed(
-  () => !(PRESET_COLORS as readonly string[]).includes(color.value),
-)
+/** Hex text tracks the canvas color; typed edits only commit when valid. */
+const hexDraft = ref(color.value.toUpperCase())
 
-const strokeStyle = computed<Record<string, string>>(() => ({
-  '--progress': `${((strokeWidth.value - STROKE_MIN) / (STROKE_MAX - STROKE_MIN)) * 100}%`,
-}))
-
-const strokeLabel = computed(
-  () => `${Number(strokeWidth.value.toFixed(2))}px`,
-)
+watch(color, (next) => {
+  hexDraft.value = next.toUpperCase()
+})
 
 const togglePicker = () => {
   pickerOpen.value = !pickerOpen.value
@@ -112,27 +164,272 @@ const closePicker = () => {
   pickerOpen.value = false
 }
 
-const selectPreset = (preset: string) => {
-  editor.color = preset
-  pickerOpen.value = false
-}
-
 const applyPickerColor = (next: string) => {
   editor.color = next
 }
 
-const setStrokeFromRange = (event: Event) => {
-  editor.strokeWidth = Number((event.target as HTMLInputElement).value)
+const onHexInput = (event: Event): void => {
+  hexDraft.value = (event.target as HTMLInputElement).value
 }
 
-const radiusStyle = computed<Record<string, string>>(() => ({
-  '--progress': `${Math.min(100, (cornerRadius.value / RADIUS_MAX) * 100)}%`,
-}))
+const commitHex = () => {
+  const raw = hexDraft.value.trim().replace(/^#/, '')
+  const full =
+    raw.length === 3 ? [...raw].map((part) => part + part).join('') : raw
+  if (/^[0-9a-fA-F]{6}$/.test(full)) {
+    editor.color = `#${full.toLowerCase()}`
+    return
+  }
+  hexDraft.value = color.value.toUpperCase()
+}
 
-const radiusLabel = computed(() => `${cornerRadius.value}px`)
+const sizeValue = (axis: 'width' | 'height'): string => {
+  const bounds = elementBounds.value
+  return bounds ? String(Number(bounds[axis].toFixed(2))) : ''
+}
 
-const setRadiusFromRange = (event: Event) => {
-  editor.setCornerRadius(Number((event.target as HTMLInputElement).value))
+/** Empty value + "0" placeholder when nothing is selected. */
+const sizeFieldValue = (axis: 'width' | 'height'): string =>
+  hasSelection.value ? sizeValue(axis) : ''
+
+/** Linked mode keeps the selection's aspect ratio while one side is typed. */
+const applySize = (axis: 'width' | 'height', value: number): void => {
+  const bounds = editor.elementBounds
+  if (!bounds) return
+  if (!sizeLinked.value) {
+    if (axis === 'width') editor.setElementSize(value, bounds.height)
+    else editor.setElementSize(bounds.width, value)
+    return
+  }
+  const ratio = bounds.height > 0 ? bounds.width / bounds.height : 1
+  if (axis === 'width') editor.setElementSize(value, value / ratio)
+  else editor.setElementSize(value * ratio, value)
+}
+
+const toggleSizeLink = (): void => {
+  sizeLinked.value = !sizeLinked.value
+}
+
+const setSizeField = (axis: 'width' | 'height', event: Event): void => {
+  if (!hasSelection.value || !elementBounds.value) return
+  commitNumber(event, (value) => applySize(axis, value))
+}
+
+const resetSizeField = (axis: 'width' | 'height', event: Event): void => {
+  ;(event.target as HTMLInputElement).value = sizeFieldValue(axis)
+}
+
+const strokeFieldValue = (): string => {
+  if (!hasSelection.value) return ''
+  return paint.value === 'stroke' ? String(Number(strokeWidth.value.toFixed(2))) : '0'
+}
+
+const setStrokeFromField = (event: Event): void => {
+  if (!canEditStroke.value) return
+  commitNumber(event, (value) => {
+    editor.strokeWidth = clampStroke(value)
+  })
+}
+
+const resetStrokeField = (event: Event): void => {
+  ;(event.target as HTMLInputElement).value = strokeFieldValue()
+}
+
+/** Linked mode edits every corner at once; the four fields edit them apart. */
+const radiusValue = (): string =>
+  String(Number((cornerRadius.value ?? 0).toFixed(2)))
+
+/**
+ * Nothing selected -> empty (placeholder "0"). Non-rect geometry cannot carry
+ * radii, so it stays a grey disabled "0"; split corners show a "Mixed" gap.
+ */
+const radiusFieldValue = (): string => {
+  if (!hasSelection.value) return ''
+  if (!canEditRadius.value) return '0'
+  return mixedCorners.value ? '' : radiusValue()
+}
+
+const setRadiusFromField = (event: Event): void => {
+  if (!canEditRadius.value) return
+  commitNumber(event, (value) => editor.setCornerRadius(value))
+}
+
+const resetRadiusField = (event: Event): void => {
+  ;(event.target as HTMLInputElement).value = radiusFieldValue()
+}
+
+/** The four corner fields, in the same order they read on the panel. */
+const CORNERS = [
+  { index: 0, label: 'Top-left', icon: 'CornerUpLeft' },
+  { index: 1, label: 'Top-right', icon: 'CornerUpRight' },
+  { index: 3, label: 'Bottom-left', icon: 'CornerDownLeft' },
+  { index: 2, label: 'Bottom-right', icon: 'CornerDownRight' },
+] as const
+
+const cornerValue = (index: number): string =>
+  String(Number((cornerRadii.value[index] ?? 0).toFixed(2)))
+
+const setCornerFromField = (index: number, event: Event) => {
+  if (!canEditRadius.value) return
+  commitNumber(event, (value) => editor.setCornerRadiusAt(index, value))
+}
+
+/** Empty or half-typed values fall back to what the store actually holds. */
+const resetCornerField = (index: number, event: Event) => {
+  ;(event.target as HTMLInputElement).value = cornerValue(index)
+}
+
+/** Normal mode: top-left position of the selection (or the object itself). */
+const positionValue = (axis: 'x' | 'y'): string => {
+  const value = editor.selectionPosition[axis]
+  return value === undefined ? '' : String(Number(value.toFixed(1)))
+}
+
+/** "0" without a selection, "Mixed" when the selected objects differ. */
+const positionPlaceholder = (axis: 'x' | 'y'): string | undefined => {
+  if (!hasSelection.value) return '0'
+  return editor.selectionPosition[axis] === undefined ? 'Mixed' : undefined
+}
+
+const setPositionFromField = (axis: 'x' | 'y', event: Event): void => {
+  if (!hasSelection.value) return
+  commitNumber(event, (value) => editor.setSelectionPosition(axis, value))
+}
+
+const resetPositionField = (axis: 'x' | 'y', event: Event): void => {
+  ;(event.target as HTMLInputElement).value = positionValue(axis)
+}
+
+const nudgePosition = (axis: 'x' | 'y', event: KeyboardEvent): void => {
+  if (!hasSelection.value) return
+  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+  if (event.metaKey || event.ctrlKey) return
+  event.preventDefault()
+  const step = event.altKey ? 0.1 : event.shiftKey ? 1 : 0.5
+  const delta = event.key === 'ArrowUp' ? step : -step
+  // The store moves the whole selection, matching the canvas arrows.
+  editor.nudge(axis === 'x' ? delta : 0, axis === 'y' ? delta : 0)
+  ;(event.target as HTMLInputElement).value = positionValue(axis)
+}
+
+/** Point editing: the picked vertex's absolute position and corner radius. */
+const vertexPoint = (axis: 'x' | 'y'): string => {
+  if (!editor.selectedPoints.length) return '0'
+
+  const value = editor.selectedPointPosition[axis]
+  return value === undefined ? '' : String(Number(value.toFixed(2)))
+}
+
+/** "Mixed" while the picked points differ; never a sentence in the disabled field. */
+const vertexPointPlaceholder = (axis: 'x' | 'y'): string | undefined => {
+  if (!editor.selectedPoints.length) return undefined
+  return editor.selectedPointPosition[axis] === undefined ? 'Mixed' : undefined
+}
+
+const setVertexPoint = (axis: 'x' | 'y', event: Event): void => {
+  if (!editor.selectedPoints.length) return
+  commitNumber(event, (value) => editor.setSelectedPointsPosition(axis, value))
+}
+
+const resetVertexPoint = (axis: 'x' | 'y', event: Event): void => {
+  ;(event.target as HTMLInputElement).value = vertexPoint(axis)
+}
+
+const vertexRadiusValue = (): string =>
+  String(Number((vertexRadius.value ?? 0).toFixed(2)))
+
+const setVertexRadiusFromField = (event: Event): void => {
+  if (!vertexRoundable.value) return
+  commitNumber(event, (value) => editor.setVertexRadius(value))
+}
+
+const resetVertexRadiusField = (event: Event): void => {
+  ;(event.target as HTMLInputElement).value = vertexRadiusValue()
+}
+
+const toggleCorners = () => {
+  editor.setCornerFieldsVisible(!cornerFieldsVisible.value)
+}
+
+/**
+ * Arrow keys step numeric fields like Figma: 0.5 by default, 1 with Shift and
+ * a finer 0.1 with Alt/Option. Color is deliberately left alone.
+ */
+const nudgeNumber = (
+  event: KeyboardEvent,
+  fallback: () => number,
+  apply: (value: number) => void,
+): void => {
+  const input = event.target as HTMLInputElement | null
+  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+  if (!input || (input.type !== 'text' && input.type !== 'number')) return
+  if (event.metaKey || event.ctrlKey) return
+  event.preventDefault()
+  const typed = Number.parseFloat(input.value)
+  const base = Number.isFinite(typed) ? typed : fallback()
+  if (!Number.isFinite(base)) return
+  const step = event.altKey ? 0.1 : event.shiftKey ? 1 : 0.5
+  const direction = event.key === 'ArrowUp' ? 1 : -1
+  apply(Math.round((base + direction * step) * 100) / 100)
+  nextTick(() => input.select())
+}
+
+const nudgeSize = (axis: 'width' | 'height', event: KeyboardEvent): void => {
+  const bounds = editor.elementBounds
+  if (!bounds) return
+  nudgeNumber(
+    event,
+    () => bounds[axis],
+    (value) => applySize(axis, value),
+  )
+}
+
+const nudgeRadius = (event: KeyboardEvent): void => {
+  nudgeNumber(
+    event,
+    () => cornerRadius.value ?? 0,
+    (value) => editor.setCornerRadius(value),
+  )
+}
+
+const nudgeCorner = (index: number, event: KeyboardEvent): void => {
+  nudgeNumber(
+    event,
+    () => cornerRadii.value[index] ?? 0,
+    (value) => editor.setCornerRadiusAt(index, value),
+  )
+}
+
+const nudgeStroke = (event: KeyboardEvent): void => {
+  nudgeNumber(
+    event,
+    () => strokeWidth.value,
+    (value) => {
+      editor.strokeWidth = Math.min(
+        STROKE_MAX,
+        Math.max(STROKE_MIN, Math.round(value * 100) / 100),
+      )
+    },
+  )
+}
+
+const nudgeVertexPoint = (axis: 'x' | 'y', event: KeyboardEvent): void => {
+  if (!editor.selectedPoints.length) return
+  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+  if (event.metaKey || event.ctrlKey) return
+  event.preventDefault()
+  const step = event.altKey ? 0.1 : event.shiftKey ? 1 : 0.5
+  const delta = event.key === 'ArrowUp' ? step : -step
+  editor.nudge(axis === 'x' ? delta : 0, axis === 'y' ? delta : 0)
+  ;(event.target as HTMLInputElement).value = vertexPoint(axis)
+}
+
+const nudgeVertexRadius = (event: KeyboardEvent): void => {
+  nudgeNumber(
+    event,
+    () => vertexRadius.value ?? 0,
+    (value) => editor.setVertexRadius(value),
+  )
 }
 
 const destinationOptions = computed(() => {
@@ -251,7 +548,15 @@ const save = () => {
 const cancel = () => emit('cancel')
 
 const onKeydown = (event: KeyboardEvent) => {
+  const target = event.target instanceof Element ? event.target : null
+  if (target?.matches('input, textarea, select, [contenteditable="true"]')) {
+    return
+  }
   if (event.key === 'Escape') {
+    // The canvas consumes Escape while editing points or using another tool.
+    if (event.defaultPrevented || editor.vectorEditId || editor.tool !== 'select') {
+      return
+    }
     cancel()
     return
   }
@@ -290,6 +595,7 @@ onMounted(() => {
   editor.color = settings.color
   editor.strokeWidth = settings.strokeWidth
   editor.setTool('select')
+  editor.captureBaseline()
 
   nextTick(() => {
     window.addEventListener('keydown', onKeydown)
@@ -305,122 +611,451 @@ onBeforeUnmount(() => {
   <section class="icon-editor-page" aria-label="Icon editor">
     <aside class="editor-column editor-properties" aria-label="Icon style">
       <div ref="propertiesViewport" class="editor-column__scroll scroll-viewport">
-        <section class="control">
-          <div class="control-head">
-            <span class="control-label">Color</span>
-            <span class="control-value">{{ color.toUpperCase() }}</span>
+        <div v-if="!editingVector" class="field">
+          <div class="field-head">
+            <span class="field-label">Position</span>
+            <button
+              v-if="hasSelection && !editor.positionAtBaseline"
+              type="button"
+              class="field-reset"
+              title="Reset to the icon's original value"
+              @click="editor.resetSelectionPosition()"
+            >
+              Reset
+            </button>
           </div>
 
-          <div ref="colorGrid" class="color-grid" role="group" aria-label="Icon color">
-            <button
-              v-for="preset in PRESET_COLORS"
-              :key="preset"
-              type="button"
-              class="swatch"
-              :class="{ 'is-active': color === preset }"
-              :aria-label="`Use color ${preset}`"
-              :aria-pressed="color === preset"
-              :title="preset"
-              @click="selectPreset(preset)"
-            >
-              <span class="swatch-fill" :style="{ backgroundColor: preset }">
-                <UiIcon
-                  v-if="color === preset"
-                  name="Check"
-                  :size="12"
-                  :stroke-width="2.6"
-                  :color="contrastOn(preset)"
-                />
-              </span>
-            </button>
+          <div class="size-row">
+            <label class="input-box" :class="{ 'is-disabled': !hasSelection }">
+              <span class="input-prefix field-leading" aria-hidden="true">X</span>
+              <input
+                class="field-number"
+                type="text"
+                inputmode="decimal" autocomplete="off"
+                step="0.5"
+                :disabled="!hasSelection"
+                :value="hasSelection ? positionValue('x') : '0'"
+                :placeholder="positionPlaceholder('x')"
+                title="X-position"
+                aria-label="Position x"
+                @focus="selectAllText"
+                @input="setPositionFromField('x', $event)"
+                @blur="resetPositionField('x', $event)"
+                @keydown="nudgePosition('x', $event)"
+              />
+            </label>
+            <label class="input-box" :class="{ 'is-disabled': !hasSelection }">
+              <span class="input-prefix field-leading" aria-hidden="true">Y</span>
+              <input
+                class="field-number"
+                type="text"
+                inputmode="decimal" autocomplete="off"
+                step="0.5"
+                :disabled="!hasSelection"
+                :value="hasSelection ? positionValue('y') : '0'"
+                :placeholder="positionPlaceholder('y')"
+                title="Y-position"
+                aria-label="Position y"
+                @focus="selectAllText"
+                @input="setPositionFromField('y', $event)"
+                @blur="resetPositionField('y', $event)"
+                @keydown="nudgePosition('y', $event)"
+              />
+            </label>
+          </div>
+        </div>
 
-            <button
-              type="button"
-              class="swatch swatch-custom"
-              :class="{ 'is-active': isCustomColor, 'is-open': pickerOpen }"
-              title="Custom color"
-              aria-label="Choose a custom color"
-              aria-haspopup="dialog"
-              :aria-expanded="pickerOpen"
-              @click="togglePicker"
+        <div v-if="editingVector" class="field">
+          <div class="field-head">
+            <span class="field-label">Point</span>
+          <button
+            type="button"
+            class="field-reset"
+            title="Reset to the icon's original value"
+            v-if="vertexPosition && !editor.vertexPositionAtBaseline"
+            @click="editor.resetVertexPosition()"
+          >
+            Reset
+          </button>
+        </div>
+
+          <div class="size-row">
+            <label
+              class="input-box"
+              :class="{ 'is-disabled': !editor.selectedPoints.length }"
             >
-              <span
-                class="swatch-fill"
-                :class="{ 'is-gradient': !isCustomColor }"
-                :style="isCustomColor ? { backgroundColor: color } : undefined"
+              <span class="input-prefix field-leading" aria-hidden="true">X</span>
+              <input
+                class="field-number"
+                type="text"
+                inputmode="decimal" autocomplete="off"
+                step="0.5"
+                :disabled="!editor.selectedPoints.length"
+                :value="vertexPoint('x')"
+                :placeholder="vertexPointPlaceholder('x')"
+                title="Point X-position"
+                aria-label="Point x"
+                @focus="selectAllText"
+                @input="setVertexPoint('x', $event)"
+                @blur="resetVertexPoint('x', $event)"
+                @keydown="nudgeVertexPoint('x', $event)"
+              />
+            </label>
+            <label
+              class="input-box"
+              :class="{ 'is-disabled': !editor.selectedPoints.length }"
+            >
+              <span class="input-prefix field-leading" aria-hidden="true">Y</span>
+              <input
+                class="field-number"
+                type="text"
+                inputmode="decimal" autocomplete="off"
+                step="0.5"
+                :disabled="!editor.selectedPoints.length"
+                :value="vertexPoint('y')"
+                :placeholder="vertexPointPlaceholder('y')"
+                title="Point Y-position"
+                aria-label="Point y"
+                @focus="selectAllText"
+                @input="setVertexPoint('y', $event)"
+                @blur="resetVertexPoint('y', $event)"
+                @keydown="nudgeVertexPoint('y', $event)"
+              />
+            </label>
+          </div>
+        </div>
+
+        <div v-if="editingVector && vertexRoundable" class="field">
+          <div class="field-head">
+            <span class="field-label">Corner radius</span>
+          <button
+            type="button"
+            class="field-reset"
+            title="Reset to the icon's original value"
+            v-if="vertexRoundable && !editor.vertexRadiusAtBaseline"
+            @click="editor.resetVertexRadius()"
+          >
+            Reset
+          </button>
+        </div>
+
+          <label class="input-box">
+            <span class="field-leading">
+              <svg
+                class="control-mark"
+                viewBox="0 0 16 16"
+                aria-hidden="true"
               >
-                <UiIcon
-                  v-if="isCustomColor"
-                  name="Check"
-                  :size="12"
-                  :stroke-width="2.6"
-                  :color="contrastOn(color)"
+                <path
+                  d="M13 3H7a4 4 0 0 0-4 4v6"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
                 />
-                <UiIcon
-                  v-else
-                  name="Plus"
-                  :size="12"
-                  :stroke-width="2.4"
-                  color="#fffdf7"
+              </svg>
+            </span>
+            <input
+              class="field-number"
+              type="text"
+              inputmode="decimal" autocomplete="off"
+              min="0"
+              :max="vertexRadiusLimit"
+              step="0.5"
+              :value="vertexRadiusValue()"
+              title="Point corner radius"
+              aria-label="Point corner radius"
+              @focus="selectAllText"
+              @input="setVertexRadiusFromField"
+              @blur="resetVertexRadiusField"
+              @keydown="nudgeVertexRadius"
+            />
+          </label>
+        </div>
+
+        <div class="field">
+          <div class="field-head">
+          <span class="field-label">Color</span>
+          <button
+            type="button"
+            class="field-reset"
+            title="Reset to the icon's original value"
+            v-if="hasSelection && !editor.colorAtBaseline"
+            @click="editor.resetColor()"
+          >
+            Reset
+          </button>
+        </div>
+
+          <div ref="colorField" class="input-box color-field">
+            <span class="field-leading">
+              <button
+                type="button"
+                class="color-swatch swatch-custom"
+                :class="{ 'is-open': pickerOpen }"
+                title="Choose a color"
+                aria-label="Choose a color"
+                aria-haspopup="dialog"
+                :aria-expanded="pickerOpen"
+                @click="togglePicker"
+              >
+                <span
+                  class="color-swatch__fill"
+                  :style="{ backgroundColor: color }"
                 />
-              </span>
-            </button>
+              </button>
+            </span>
+            <input
+              :value="hexDraft"
+              type="text"
+              class="color-hex"
+              spellcheck="false"
+              maxlength="7"
+              placeholder="#1B1A16"
+              title="Color"
+              aria-label="Icon color"
+              @focus="selectAllText"
+              @input="onHexInput"
+              @blur="commitHex"
+              @keydown.enter.prevent="commitHex"
+            />
           </div>
 
           <ColorPicker
             v-if="pickerOpen"
             :model-value="color"
-            :anchor="colorGrid"
+            :anchor="colorField"
             @update:model-value="applyPickerColor"
             @close="closePicker"
           />
-        </section>
+        </div>
 
-        <section v-if="paint === 'stroke'" class="control">
-          <div class="control-head">
-            <label class="control-label" for="editor-stroke-range">Stroke width</label>
-            <output class="control-value" for="editor-stroke-range">
-              {{ strokeLabel }}
-            </output>
+        <div class="field">
+          <div class="field-head">
+          <span class="field-label">Layout</span>
+          <button
+            type="button"
+            class="field-reset"
+            title="Reset to the icon's original value"
+            v-if="hasSelection && !editingVector && !editor.layoutAtBaseline"
+            @click="editor.resetLayout()"
+          >
+            Reset
+          </button>
+        </div>
+
+          <div class="size-row is-layout">
+            <label class="input-box" :class="{ 'is-disabled': !hasSelection }">
+              <span class="input-prefix field-leading" aria-hidden="true">W</span>
+              <input
+                class="field-number"
+                type="text"
+                inputmode="decimal" autocomplete="off"
+                min="0.5"
+                step="0.5"
+                :disabled="!hasSelection"
+                :value="sizeFieldValue('width')"
+                placeholder="0"
+                title="Width"
+                aria-label="Width"
+                @focus="selectAllText"
+                @input="setSizeField('width', $event)"
+                @blur="resetSizeField('width', $event)"
+                @keydown="nudgeSize('width', $event)"
+              />
+            </label>
+            <label class="input-box" :class="{ 'is-disabled': !hasSelection }">
+              <span class="input-prefix field-leading" aria-hidden="true">H</span>
+              <input
+                class="field-number"
+                type="text"
+                inputmode="decimal" autocomplete="off"
+                min="0.5"
+                step="0.5"
+                :disabled="!hasSelection"
+                :value="sizeFieldValue('height')"
+                placeholder="0"
+                title="Height"
+                aria-label="Height"
+                @focus="selectAllText"
+                @input="setSizeField('height', $event)"
+                @blur="resetSizeField('height', $event)"
+                @keydown="nudgeSize('height', $event)"
+              />
+            </label>
+            <button
+              type="button"
+              class="size-link"
+              :disabled="!hasSelection"
+              :aria-pressed="sizeLinked"
+              :title="
+                sizeLinked ? 'Unlock aspect ratio' : 'Lock aspect ratio'
+              "
+              aria-label="Toggle linked width and height"
+              @click="toggleSizeLink"
+            >
+              <UiIcon
+                :name="sizeLinked ? 'Link' : 'LinkBroken'"
+                :size="16"
+                :stroke-width="2"
+              />
+            </button>
           </div>
+        </div>
 
-          <div class="range-field" :style="strokeStyle">
+        <div class="field" :title="cornerHint">
+          <div class="field-head">
+            <span class="field-label">Corner radius</span>
+          <button
+            type="button"
+            class="field-reset"
+            title="Reset to the icon's original value"
+            v-if="canEditRadius && !editor.radiiAtBaseline"
+            @click="editor.resetRadii()"
+          >
+            Reset
+          </button>
+        </div>
+
+          <div class="corner-row">
+            <div class="corner-stack">
+              <label
+                class="input-box"
+                :class="{ 'is-disabled': !canEditRadius }"
+              >
+                <span class="field-leading">
+                  <UiIcon
+                    name="Scan"
+                    :size="16"
+                    :stroke-width="2"
+                    class="control-mark corner-mark"
+                  />
+                </span>
+                <input
+                  class="field-number"
+                  :class="{ 'is-mixed': canEditRadius && mixedCorners }"
+                  type="text"
+                  inputmode="decimal" autocomplete="off"
+                  min="0"
+                  :max="radiusLimit"
+                  step="0.5"
+                  :disabled="!canEditRadius"
+                  :placeholder="
+                    canEditRadius && mixedCorners ? 'Mixed' : '0'
+                  "
+                  :value="radiusFieldValue()"
+                  title="Corner radius"
+                  :aria-label="
+                    mixedCorners ? 'Corner radius (mixed)' : 'Corner radius'
+                  "
+                  @focus="selectAllText"
+                  @input="setRadiusFromField"
+                  @blur="resetRadiusField"
+                  @keydown="nudgeRadius"
+                />
+              </label>
+
+              <div
+                v-if="selectionIsRect && cornerFieldsVisible"
+                class="corner-grid"
+              >
+                <label
+                  v-for="corner in CORNERS"
+                  :key="corner.index"
+                  class="input-box corner-field"
+                >
+                  <span class="field-leading">
+                    <UiIcon
+                      :name="corner.icon"
+                      :size="16"
+                      :stroke-width="2"
+                      class="control-mark"
+                    />
+                  </span>
+                  <input
+                    class="field-number"
+                    type="text"
+                    inputmode="decimal" autocomplete="off"
+                    min="0"
+                    :max="radiusLimit"
+                    step="0.5"
+                    :value="cornerValue(corner.index)"
+                    :title="`${corner.label} corner`"
+                    :aria-label="`${corner.label} corner radius`"
+                    @focus="selectAllText"
+                    @input="setCornerFromField(corner.index, $event)"
+                    @blur="resetCornerField(corner.index, $event)"
+                    @keydown="nudgeCorner(corner.index, $event)"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <button
+              v-if="selectionIsRect"
+              type="button"
+              class="corner-toggle"
+              :aria-pressed="cornerFieldsVisible"
+              :title="
+                cornerFieldsVisible ? 'Uniform corners' : 'Individual corners'
+              "
+              aria-label="Toggle per-corner radius fields"
+              @click="toggleCorners"
+            >
+              <UiIcon
+                :name="cornerFieldsVisible ? 'Square' : 'Scan'"
+                :size="16"
+                :stroke-width="2"
+              />
+            </button>
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="field-head">
+          <span class="field-label">Stroke</span>
+          <button
+            type="button"
+            class="field-reset"
+            title="Reset to the icon's original value"
+            v-if="canEditStroke && !editor.strokeAtBaseline"
+            @click="editor.resetStroke()"
+          >
+            Reset
+          </button>
+        </div>
+
+          <label class="input-box" :class="{ 'is-disabled': !canEditStroke }">
+            <span class="field-leading">
+              <svg
+                class="control-mark stroke-mark"
+                viewBox="0 0 16 16"
+                aria-hidden="true"
+              >
+                <path d="M3 4.5h10" stroke-width="2" />
+                <path d="M3 8h10" stroke-width="2" />
+                <path d="M3 11.5h10" stroke-width="2" />
+              </svg>
+            </span>
             <input
-              id="editor-stroke-range"
-              class="range-input"
-              type="range"
+              class="field-number"
+              type="text"
+              inputmode="decimal" autocomplete="off"
               :min="STROKE_MIN"
               :max="STROKE_MAX"
               :step="STROKE_STEP"
-              :value="strokeWidth"
-              :aria-valuetext="`${strokeLabel} stroke width`"
-              @input="setStrokeFromRange"
+              :disabled="!canEditStroke"
+              :value="strokeFieldValue()"
+              placeholder="0"
+              title="Stroke width"
+              aria-label="Stroke width"
+              @focus="selectAllText"
+              @input="setStrokeFromField"
+              @blur="resetStrokeField"
+              @keydown="nudgeStroke"
             />
-          </div>
-        </section>
-
-        <section v-if="radiusEditable" class="control">
-          <div class="control-head">
-            <label class="control-label" for="editor-radius-range">Radius</label>
-            <output class="control-value" for="editor-radius-range">
-              {{ radiusLabel }}
-            </output>
-          </div>
-
-          <div class="range-field" :style="radiusStyle">
-            <input
-              id="editor-radius-range"
-              class="range-input"
-              type="range"
-              min="0"
-              :max="RADIUS_MAX"
-              step="0.5"
-              :value="cornerRadius"
-              :aria-valuetext="`${radiusLabel} corner radius`"
-              @input="setRadiusFromRange"
-            />
-          </div>
-        </section>
+          </label>
+        </div>
       </div>
       <OverlayScrollbar :target="propertiesViewport" />
     </aside>
@@ -542,14 +1177,17 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-/* The editor reuses the library's three-column frame: style controls, work
-   area and inspector, each column pinned and scrolling on its own. */
+/* The editor reuses the library's three-column frame, but the canvas gutters
+   live on the sidebars: the middle column is the 760px sheet itself, and each
+   side column owns both halves of the 48px divider band. The 24px breathing
+   room on the outside keeps focus rings and selection shadows from being
+   clipped by the column's overflow. */
 .icon-editor-page {
   display: grid;
   grid-template-columns:
-    calc(var(--sidebar-width) + var(--workspace-gutter))
+    calc(var(--sidebar-width) + var(--workspace-divider))
     minmax(0, 1fr)
-    calc(var(--sidebar-width) + var(--workspace-gutter));
+    calc(var(--sidebar-width) + var(--workspace-divider));
   height: 100%;
   min-height: 0;
 }
@@ -578,208 +1216,332 @@ onBeforeUnmount(() => {
   flex: 0 0 auto;
 }
 
-/* The gutter on the divider side keeps the controls off the hairline; the
-   overlay thumb rides the outer edge, exactly like the library sidebars. */
+/* Both gutters belong to the column now: 24px of air on the window side so
+   the field focus ring and selection shadow are never clipped, and 24px on
+   the divider side so the controls stay off the hairline. */
 .editor-properties .editor-column__scroll {
-  gap: 24px;
-  padding: 24px var(--workspace-gutter) 24px 0;
+  gap: 16px;
+  padding: 24px;
 }
 
-/* Appearance controls copied from the library sidebar: same labels, same
-   36px swatch grid, same progress-rail sliders. */
-.control {
+/* Appearance controls read like the inspector on the right: a small muted
+   label and one quiet 36px well, so both columns share one language. */
+.field {
   display: flex;
   flex: 0 0 auto;
   flex-direction: column;
   gap: 8px;
 }
 
-.control-head {
+.field-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 20px;
-  gap: 12px;
-  line-height: 20px;
-}
-
-.control-label {
-  color: var(--ink);
-  font-family: var(--font-ui);
-  font-size: var(--text-body);
-  font-weight: 600;
-  letter-spacing: 0;
-}
-
-.control-value {
-  color: var(--muted);
-  font-family: var(--font-ui);
-  font-size: var(--text-small);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0;
-}
-
-.color-grid {
-  display: grid;
-  grid-template-columns: repeat(6, 36px);
   gap: 8px;
 }
 
-.swatch {
-  position: relative;
+.field-reset {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  line-height: 16px;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    color 120ms ease,
+    opacity 120ms ease;
+}
+
+/* Reset only appears while the pointer is over the field's title row. */
+.field-head:hover .field-reset,
+.field-head:focus-within .field-reset {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.field-reset:hover {
+  color: var(--ink);
+}
+
+.field-label {
+  display: block;
+  min-height: 16px;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-small);
+  line-height: 16px;
+  letter-spacing: 0;
+}
+
+.field-leading {
+  display: grid;
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  place-items: center;
+  border-radius: 4px;
+}
+
+.field-leading > svg {
+  width: 16px;
+  height: 16px;
+}
+
+.input-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper-card);
+  cursor: text;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.input-box:hover {
+  border-color: var(--line-strong);
+  background: var(--paper-raised);
+}
+
+.input-box:focus-within {
+  border-color: var(--ink);
+  background: var(--paper-raised);
+  box-shadow: 0 0 0 3px rgba(27, 26, 22, 0.04);
+}
+
+.field-number {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: var(--text-body);
+  line-height: 36px;
+  appearance: textfield;
+}
+
+.field-number::-webkit-outer-spin-button,
+.field-number::-webkit-inner-spin-button {
+  margin: 0;
+  appearance: none;
+}
+
+.field-number:focus {
+  outline: none;
+}
+
+.field-number:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.field-number::placeholder,
+.color-hex::placeholder {
+  color: var(--muted);
+  opacity: 0.55;
+}
+
+/* Unavailable controls stay in place, muted, instead of disappearing. */
+.input-box.is-disabled {
+  background: var(--paper-card);
+  cursor: not-allowed;
+}
+
+.input-box.is-disabled:hover {
+  border-color: var(--line);
+  background: var(--paper-card);
+}
+
+.input-box.is-disabled .field-number,
+.input-box.is-disabled .color-hex {
+  color: var(--muted);
+  -webkit-text-fill-color: var(--muted);
+  cursor: not-allowed;
+}
+
+.color-swatch.is-disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Split corners: the linked field stays empty and reads "Mixed". */
+.field-number.is-mixed::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.input-prefix {
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-body);
+  line-height: 1;
+}
+
+/* The corner and stroke marks sit in the well, muted, like the W/H prefixes. */
+.control-mark {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--muted);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.6;
+}
+
+/* The corner badge matches its toggle glyph exactly (16px, 2px stroke). */
+.corner-mark {
+  stroke-width: 2;
+}
+
+.color-field {
+  gap: 8px;
+}
+
+.color-swatch {
+  display: grid;
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.color-swatch__fill {
+  width: 100%;
+  height: 100%;
+  border-radius: 4px;
+}
+
+.color-hex {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-body);
+  line-height: 36px;
+  text-overflow: ellipsis;
+}
+
+.color-hex:focus {
+  outline: none;
+}
+
+.size-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+/* Layout adds the link toggle beside the two size fields. */
+.size-row.is-layout {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) 36px;
+}
+
+.size-link {
   display: grid;
   width: 36px;
   height: 36px;
   padding: 0;
   place-items: center;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper-card);
+  color: var(--muted);
   cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    color 140ms ease;
 }
 
-.swatch::before {
-  position: absolute;
-  inset: 0;
-  border: 1px solid transparent;
-  border-radius: inherit;
-  content: '';
-  pointer-events: none;
-  transition: border-color 150ms ease;
-}
-
-.swatch:hover::before {
-  border-color: var(--line);
-}
-
-.swatch.is-active::before {
+.size-link:hover:not(:disabled) {
   border-color: var(--line-strong);
+  color: var(--ink);
 }
 
-.swatch-fill {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  width: 24px;
-  height: 24px;
-  margin: auto;
-  place-items: center;
-  border-radius: 50%;
-  box-shadow:
-    inset 0 0 0 1px rgba(0, 0, 0, 0.08),
-    0 1px 2px rgba(27, 26, 22, 0.06);
+.size-link:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
 }
 
-.swatch-fill.is-gradient {
-  background: conic-gradient(
-    from 210deg,
-    #f05a35,
-    #c98918,
-    #3f7a58,
-    #0e8b8b,
-    #2d5bff,
-    #7652c9,
-    #d63f70,
-    #f05a35
-  );
-}
-
-.swatch-custom {
-  overflow: hidden;
-}
-
-.swatch-custom.is-open::before {
-  border-color: var(--line-strong);
-}
-
-.range-field {
-  position: relative;
+.corner-row {
   display: flex;
-  align-items: center;
-  height: 20px;
+  align-items: flex-start;
+  gap: 8px;
 }
 
-/* The rail is one thumb width shorter than the input, so at either extreme
-   its end sits on the thumb's centre while the thumb stays flush with the
-   panel edge. The native track is transparent and keeps the full travel. */
-.range-field::before {
-  position: absolute;
-  top: 0;
-  right: 8px;
-  bottom: 0;
-  left: 8px;
-  height: 2px;
-  margin-block: auto;
-  border-radius: 999px;
-  background: linear-gradient(
-    to right,
-    var(--ink) 0 var(--progress),
-    var(--line) var(--progress) 100%
-  );
-  content: '';
-  pointer-events: none;
+/* The linked field and the four corners stack in one column so the grid lines
+   up with the field above it rather than with the toggle. */
+.corner-stack {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
 }
 
-.range-input {
-  position: relative;
-  z-index: 1;
+.corner-stack .input-box {
   width: 100%;
-  height: 20px;
-  margin: 0;
+}
+
+.corner-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+/* The corner toggle sits beside the fields: quiet, tinted while corners split. */
+.corner-toggle {
+  display: grid;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
   padding: 0;
-  appearance: none;
-  background: transparent;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper-card);
+  color: var(--muted);
   cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease;
 }
 
-.range-input::-webkit-slider-runnable-track {
-  height: 16px;
-  border-radius: 999px;
-  background: transparent;
-}
-
-.range-input::-webkit-slider-thumb {
-  width: 16px;
-  height: 16px;
-  appearance: none;
-  border: 1.5px solid var(--ink);
-  border-radius: 50%;
-  background: var(--paper-card);
-  box-shadow: 0 1px 3px rgba(27, 26, 22, 0.12);
-  transition: box-shadow 140ms ease;
-}
-
-.range-input:hover::-webkit-slider-thumb {
-  box-shadow:
-    inset 0 0 0 2px rgba(27, 26, 22, 0.1),
-    0 1px 3px rgba(27, 26, 22, 0.12);
-}
-
-.range-input::-moz-range-track {
-  height: 16px;
-  border-radius: 999px;
-  background: transparent;
-}
-
-.range-input::-moz-range-progress {
-  height: 2px;
-  border-radius: 999px;
-  background: transparent;
-}
-
-.range-input::-moz-range-thumb {
-  width: 16px;
-  height: 16px;
-  border: 1.5px solid var(--ink);
-  border-radius: 50%;
-  background: var(--paper-card);
+.corner-toggle:hover {
+  border-color: var(--line-strong);
+  background: var(--paper-raised);
+  color: var(--ink);
 }
 
 /* The viewport owns the gutter: 24px on the top and left only. Its gap is
    zero because the warnings and the footer space themselves with margins. */
 .editor-save .editor-column__scroll {
   gap: 0;
-  padding: 24px 0 0 var(--workspace-gutter);
+  padding: 24px 24px 0;
 }
 
 .editor-stage {
@@ -829,7 +1591,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 16px;
   width: 100%;
-  padding: 24px var(--workspace-gutter) 0;
+  padding: 24px 24px 0;
 }
 
 .save-form {
@@ -844,7 +1606,7 @@ onBeforeUnmount(() => {
 .field-stack {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
 }
 
 .warnings {
@@ -889,7 +1651,7 @@ onBeforeUnmount(() => {
 .field-input {
   width: 100%;
   height: 36px;
-  padding: 0 12px 0 11px;
+  padding: 0 11px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--paper-card);

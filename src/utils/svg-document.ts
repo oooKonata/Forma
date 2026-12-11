@@ -1,5 +1,20 @@
 import type { EditorElement } from '@/types/editor'
-import { commandsToD, formatNumber, parsePath } from '@/utils/svg-path'
+import {
+  RADII_DATA_ATTR,
+  RECT_DATA_ATTR,
+  rectDataAttributes,
+  rectFromData,
+  rectHasUniformRadii,
+  rectRadii,
+  rectToCommands,
+  uniformRadii,
+} from '@/utils/rect-path'
+import {
+  applyCornerRadii,
+  commandsToD,
+  formatNumber,
+  parsePath,
+} from '@/utils/svg-path'
 
 let seeded = 0
 
@@ -13,12 +28,23 @@ const num = formatNumber
 /** SVG markup for one element, shared by the canvas and the export panel. */
 export function elementToMarkup(element: EditorElement): string {
   switch (element.kind) {
-    case 'path':
-      return `<path d="${commandsToD(element.commands)}"${element.fillRule === 'evenodd' ? ' fill-rule="evenodd"' : ''} />`
+    case 'path': {
+      const d = commandsToD(
+        applyCornerRadii(element.commands, element.cornerRadii),
+      )
+      return `<path d="${d}"${element.fillRule === 'evenodd' ? ' fill-rule="evenodd"' : ''} />`
+    }
     case 'circle':
       return `<circle cx="${num(element.cx)}" cy="${num(element.cy)}" r="${num(element.r)}" />`
-    case 'rect':
-      return `<rect x="${num(element.x)}" y="${num(element.y)}" width="${num(element.width)}" height="${num(element.height)}"${element.rx ? ` rx="${num(element.rx)}"` : ''} />`
+    case 'rect': {
+      const radii = rectRadii(element)
+      if (rectHasUniformRadii(element)) {
+        const rx = radii[0]
+        return `<rect x="${num(element.x)}" y="${num(element.y)}" width="${num(element.width)}" height="${num(element.height)}"${rx ? ` rx="${num(rx)}"` : ''} />`
+      }
+      const attrs = rectDataAttributes(element)
+      return `<path d="${commandsToD(rectToCommands(element))}" ${RECT_DATA_ATTR}="${attrs[RECT_DATA_ATTR]}" ${RADII_DATA_ATTR}="${attrs[RADII_DATA_ATTR]}" />`
+    }
     case 'line':
       return `<line x1="${num(element.x1)}" y1="${num(element.y1)}" x2="${num(element.x2)}" y2="${num(element.y2)}" />`
     default:
@@ -108,6 +134,14 @@ export function parseSvgDocument(text: string): ParsedDocument {
       const id = createElementId()
 
       if (tag === 'path') {
+        const rect = rectFromData(
+          node.getAttribute(RECT_DATA_ATTR),
+          node.getAttribute(RADII_DATA_ATTR),
+        )
+        if (rect) {
+          elements.push({ id, kind: 'rect', ...rect })
+          return
+        }
         const commands = parsePath(node.getAttribute('d') ?? '')
         if (commands.length) elements.push({ id, kind: 'path', commands })
         return
@@ -132,7 +166,7 @@ export function parseSvgDocument(text: string): ParsedDocument {
           y: attr(node, 'y'),
           width: attr(node, 'width', 1),
           height: attr(node, 'height', 1),
-          rx: attr(node, 'rx'),
+          radii: uniformRadii(attr(node, 'rx', attr(node, 'ry'))),
         })
         return
       }

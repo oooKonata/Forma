@@ -156,19 +156,19 @@ onBeforeUnmount(() => {
 
 .workspace {
   display: grid;
-  /* Each side column owns its 24px gutter (the half of the 48px band next to
-     it), so its scroll thumb can sit 4px off the divider instead of on top of
-     the content. The middle track is fluid so a 1024px window still fits. */
+  /* Each side column owns its 24px gutter, all on the same level: the frame
+     itself has no padding, and each column's own 24px inset is the only one.
+     The middle track is fluid so a 1024px window still fits. */
   grid-template-columns:
-    calc(var(--sidebar-width) + var(--workspace-gutter))
+    calc(var(--sidebar-width) + var(--workspace-divider))
     minmax(0, 1fr)
-    calc(var(--sidebar-width) + var(--workspace-gutter));
+    calc(var(--sidebar-width) + var(--workspace-divider));
   grid-template-rows: minmax(0, 1fr);
   width: 100%;
   max-width: var(--workspace-max);
   height: 100%;
   margin: 0 auto;
-  padding: 0 var(--workspace-padding);
+  padding: 0;
   column-gap: 0;
   row-gap: 0;
 }
@@ -189,6 +189,9 @@ onBeforeUnmount(() => {
   grid-template-columns: minmax(0, 1fr);
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* Full pages manage their own insets: the editor columns carry their
+     gutters, and the prose pages below re-add the prose inset themselves. */
+  padding: 0;
 }
 
 /* The editor is a pinned three-column frame of its own: its columns scroll,
@@ -204,6 +207,9 @@ onBeforeUnmount(() => {
 .workspace.is-full > .skill-page {
   align-self: start;
   min-height: 100%;
+  /* These pages used to inherit the workspace inset; keep the same measure
+     now that the workspace frame itself is edge-to-edge. */
+  padding: 0 var(--workspace-padding);
 }
 
 /* The divider sits on the middle column's edges, one hairline wide. */
@@ -237,7 +243,8 @@ onBeforeUnmount(() => {
 .library-viewport {
   flex: 1;
   min-height: 0;
-  padding: 0 var(--workspace-gutter) 24px;
+  /* One element owns the whole middle inset: top and sides together. */
+  padding: 24px var(--workspace-gutter);
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;

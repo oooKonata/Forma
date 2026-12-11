@@ -36,7 +36,7 @@ const clearSearch = () => {
 }
 
 const handleGlobalKeydown = (event: KeyboardEvent) => {
-  const target = event.target as HTMLElement | null
+  const target = event.target instanceof Element ? event.target : null
   const isTyping =
     target?.matches('input, textarea, select, [contenteditable="true"]') ??
     false

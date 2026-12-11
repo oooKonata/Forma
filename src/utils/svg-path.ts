@@ -17,7 +17,7 @@ const ARITY: Record<string, number> = {
 const NUMBER = /^[-+]?(?:\d*\.\d+|\d+)(?:[eE][-+]?\d+)?/
 const LETTER = /[a-zA-Z]/
 
-interface Point {
+export interface Point {
   x: number
   y: number
 }
@@ -63,6 +63,19 @@ export function parsePath(d: string): PathCommand[] {
     return values
   }
 
+  // Arc flags are single 0/1 characters in SVG, never full numbers. Reading
+  // them with readNumber() merges compact pairs like `a24 24 0 00-10 0` into
+  // one token and drops the command.
+  const readFlag = (): number | null => {
+    skip()
+    const char = d[i]
+    if (char === '0' || char === '1') {
+      i += 1
+      return Number(char)
+    }
+    return null
+  }
+
   while (i < length) {
     skip()
     if (i >= length) break
@@ -95,7 +108,28 @@ export function parsePath(d: string): PathCommand[] {
       continue
     }
 
-    const values = readNumbers(arity)
+    let values: number[] | null
+    if (upper === 'A') {
+      const rx = readNumber()
+      const ry = readNumber()
+      const rotation = readNumber()
+      const largeArc = readFlag()
+      const sweep = readFlag()
+      const x = readNumber()
+      const y = readNumber()
+      values =
+        rx === null ||
+        ry === null ||
+        rotation === null ||
+        largeArc === null ||
+        sweep === null ||
+        x === null ||
+        y === null
+          ? null
+          : [rx, ry, rotation, largeArc, sweep, x, y]
+    } else {
+      values = readNumbers(arity)
+    }
     if (!values) break
 
     const [a = 0, b = 0, c = 0, e = 0, f = 0, g = 0, h = 0] = values
@@ -557,19 +591,143 @@ export function pathAnchors(commands: PathCommand[]): EditorAnchor[] {
 
     const end = commandEnd(commands, index)
     if (end) {
-      anchors.push({
-        id: `p${index}end`,
-        kind: 'end',
-        x: end.x,
-        y: end.y,
-        commandIndex: index,
-      })
+      // A closed contour ends where it started; that start already has an
+      // anchor from the `M`, so do not stack a second one on top of it.
+      const closesOnStart =
+        commands[index + 1]?.type === 'Z' &&
+        start !== null &&
+        Math.hypot(end.x - start.x, end.y - start.y) < 1e-6
+      if (!closesOnStart) {
+        anchors.push({
+          id: `p${index}end`,
+          kind: 'end',
+          x: end.x,
+          y: end.y,
+          commandIndex: index,
+        })
+      }
     }
   })
   return anchors
 }
 
 /** Moves an anchor together with the handles that hang off it. */
+
+/** Maximum corner radius shared with the rectangle model. */
+const CORNER_RADIUS_MAX = 10
+
+/**
+ * Geometry of one roundable corner: the vertex plus the unit directions of the
+ * two straight segments that meet there. Null when the vertex is not a simple
+ * line-to-line corner (curves, cusps, dead-ends).
+ */
+interface CornerFrame {
+  x: number
+  y: number
+  ux: number
+  uy: number
+  wx: number
+  wy: number
+  lenA: number
+  lenB: number
+  tanHalf: number
+  limit: number
+}
+
+function cornerFrame(
+  commands: PathCommand[],
+  index: number,
+): CornerFrame | null {
+  if (index <= 0) return null
+  const prev = commands[index - 1]
+  const current = commands[index]
+  const next = commands[index + 1]
+  if (!prev || !current || !next) return null
+  if (current.type !== 'L' || next.type !== 'L') return null
+  if (prev.type !== 'M' && prev.type !== 'L') return null
+  const a = commandEnd(commands, index - 1)
+  const v = commandEnd(commands, index)
+  const b = commandEnd(commands, index + 1)
+  if (!a || !v || !b) return null
+  const lenA = Math.hypot(v.x - a.x, v.y - a.y)
+  const lenB = Math.hypot(b.x - v.x, b.y - v.y)
+  if (lenA < 1e-4 || lenB < 1e-4) return null
+  const ux = (v.x - a.x) / lenA
+  const uy = (v.y - a.y) / lenA
+  const wx = (b.x - v.x) / lenB
+  const wy = (b.y - v.y) / lenB
+  const cosInterior = -(ux * wx + uy * wy)
+  const interior = Math.acos(Math.min(1, Math.max(-1, cosInterior)))
+  if (interior < 1e-3 || Math.PI - interior < 1e-3) return null
+  const tanHalf = Math.tan(interior / 2)
+  const limit = Math.min(CORNER_RADIUS_MAX, (Math.min(lenA, lenB) / 2) * tanHalf)
+  return { x: v.x, y: v.y, ux, uy, wx, wy, lenA, lenB, tanHalf, limit }
+}
+
+export interface PathCorner {
+  x: number
+  y: number
+  /** Largest radius the two adjacent segments can absorb. */
+  limit: number
+}
+
+/** Corner data for a vertex (endpoint of command `index`), or null. */
+export function pathCorner(
+  commands: PathCommand[],
+  index: number,
+): PathCorner | null {
+  const frame = cornerFrame(commands, index)
+  return frame ? { x: frame.x, y: frame.y, limit: frame.limit } : null
+}
+
+/** End point of a command, keyed the same way as the path anchors. */
+export function pathCommandEnd(
+  commands: PathCommand[],
+  index: number,
+): Point | null {
+  return commandEnd(commands, index)
+}
+
+/**
+ * Bakes per-vertex corner radii into a plain command list. Each rounded corner
+ * trims both straight edges by `d = r / tan(θ/2)` and joins the two tangent
+ * points with a quarter-style arc; radii that do not fit are clamped.
+ */
+export function applyCornerRadii(
+  commands: PathCommand[],
+  radii?: Record<string, number> | null,
+): PathCommand[] {
+  if (!radii || !Object.keys(radii).length) return commands
+  const out: PathCommand[] = []
+  let incomingTrim = 0
+  commands.forEach((command, index) => {
+    const requested = radii[String(index)] ?? 0
+    if (index > 0 && command.type === 'L' && requested > 0) {
+      const frame = cornerFrame(commands, index)
+      const dMax = frame ? Math.min(frame.lenA - incomingTrim, frame.lenB) / 2 : 0
+      const d = frame ? Math.min(requested / frame.tanHalf, dMax) : 0
+      if (frame && d > 1e-4) {
+        const ax = frame.x - frame.ux * d
+        const ay = frame.y - frame.uy * d
+        const bx = frame.x + frame.wx * d
+        const by = frame.y + frame.wy * d
+        const radius = d * frame.tanHalf
+        const cross = frame.ux * frame.wy - frame.uy * frame.wx
+        out.push({ type: 'L', params: [ax, ay] })
+        out.push({
+          type: 'A',
+          params: [radius, radius, 0, 0, cross > 0 ? 1 : 0, bx, by],
+        })
+        incomingTrim = d
+        return
+      }
+    }
+    incomingTrim = 0
+    out.push(command)
+  })
+  return out
+}
+
 export function movePathAnchor(
   commands: PathCommand[],
   index: number,
@@ -583,12 +741,20 @@ export function movePathAnchor(
     command.params[0] = (command.params[0] ?? 0) + dx
     command.params[1] = (command.params[1] ?? 0) + dy
     if (index === 0 && commands[commands.length - 1]?.type === 'Z') {
+      // The closing vertex is the same point as `M`; move it too or the
+      // contour tears open into a thin extra segment.
       const closing = commands[commands.length - 2]
       if (closing?.type === 'C') {
         closing.params[2] = (closing.params[2] ?? 0) + dx
         closing.params[3] = (closing.params[3] ?? 0) + dy
         closing.params[4] = (closing.params[4] ?? 0) + dx
         closing.params[5] = (closing.params[5] ?? 0) + dy
+      } else if (closing?.type === 'A') {
+        closing.params[5] = (closing.params[5] ?? 0) + dx
+        closing.params[6] = (closing.params[6] ?? 0) + dy
+      } else if (closing?.type === 'L') {
+        closing.params[0] = (closing.params[0] ?? 0) + dx
+        closing.params[1] = (closing.params[1] ?? 0) + dy
       }
     }
   } else if (command.type === 'C') {
@@ -760,3 +926,50 @@ export function penPointsToCommands(points: PenPoint[]): PathCommand[] {
   return commands
 }
 
+/** Translates every coordinate of a path. */
+export function translateCommands(
+  commands: PathCommand[],
+  dx: number,
+  dy: number,
+): void {
+  commands.forEach((command) => {
+    if (command.type === 'Z') return
+    const params = command.params
+    if (command.type === 'A') {
+      if (params.length >= 7) {
+        params[5] = (params[5] ?? 0) + dx
+        params[6] = (params[6] ?? 0) + dy
+      }
+      return
+    }
+    for (let i = 0; i + 1 < params.length; i += 2) {
+      params[i] = (params[i] ?? 0) + dx
+      params[i + 1] = (params[i + 1] ?? 0) + dy
+    }
+  })
+}
+
+/** Scales every coordinate about an origin; the Layout fields resize by it. */
+export function scaleCommands(
+  commands: PathCommand[],
+  sx: number,
+  sy: number,
+  ox: number,
+  oy: number,
+): void {
+  commands.forEach((command) => {
+    if (command.type === 'Z') return
+    const params = command.params
+    if (command.type === 'A') {
+      params[0] = (params[0] ?? 0) * sx
+      params[1] = (params[1] ?? 0) * sy
+      params[5] = ox + ((params[5] ?? 0) - ox) * sx
+      params[6] = oy + ((params[6] ?? 0) - oy) * sy
+      return
+    }
+    for (let i = 0; i + 1 < params.length; i += 2) {
+      params[i] = ox + ((params[i] ?? 0) - ox) * sx
+      params[i + 1] = oy + ((params[i + 1] ?? 0) - oy) * sy
+    }
+  })
+}

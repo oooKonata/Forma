@@ -461,7 +461,7 @@ const setStrokeFromRange = (event: Event) => {
   /* No bottom padding: the last category label carries its own 24px, so the
      list scrolls all the way to the viewport edge and only the final row
      rests 24px above it. */
-  padding: 24px var(--workspace-gutter) 0 0;
+  padding: 24px var(--workspace-padding) 0 var(--workspace-padding);
   overflow-y: auto;
   overscroll-behavior: contain;
 }

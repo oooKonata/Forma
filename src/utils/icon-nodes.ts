@@ -8,6 +8,17 @@ import type {
   RectElement,
 } from '@/types/editor'
 import {
+  RADII_DATA_ATTR,
+  RECT_DATA_ATTR,
+  rectDataAttributes,
+  rectFromData,
+  rectHasUniformRadii,
+  rectRadii,
+  rectToCommands,
+  uniformRadii,
+} from '@/utils/rect-path'
+import {
+  applyCornerRadii,
   arcToCubics,
   linesToCubics,
   commandsToD,
@@ -40,7 +51,7 @@ const attrText = (
 /** SVG's arc approximation constant for a quarter ellipse. */
 const KAPPA = 0.5522847498307936
 
-function ellipseCommands(cx: number, cy: number, rx: number, ry: number): PathCommand[] {
+export function ellipseCommands(cx: number, cy: number, rx: number, ry: number): PathCommand[] {
   const ox = rx * KAPPA
   const oy = ry * KAPPA
   return [
@@ -80,10 +91,35 @@ export function nodesToElements(nodes: IconNode): EditorElement[] {
     const id = createElementId('n')
 
     if (tag === 'path') {
+      // A rect with four different corner radii is stored as a path, so it can
+      // come back as an editable rect instead of a frozen outline.
+      const rect = rectFromData(
+        attrText(attrs, RECT_DATA_ATTR),
+        attrText(attrs, RADII_DATA_ATTR),
+      )
+      if (rect) {
+        elements.push({ id, kind: 'rect', ...rect })
+        continue
+      }
+
       // Arcs become cubics so every bend exposes Bézier handles.
-      const commands = linesToCubics(arcToCubics(parsePath(attrText(attrs, 'd'))))
-      if (!commands.length) continue
+      const d = attrText(attrs, 'd')
+      const commands = linesToCubics(arcToCubics(parsePath(d)))
       const rule = attrText(attrs, 'fill-rule')
+      const drawable = commands.some(
+        (command) =>
+          command.type === 'L' || command.type === 'C' || command.type === 'A',
+      )
+      if (!drawable) {
+        // Keep valid-but-unmodellable geometry visible instead of silently
+        // dropping it; it is stored verbatim and round-trips on save.
+        if (d.trim()) {
+          const fallback: PathElement = { id, kind: 'path', commands: [], rawD: d }
+          if (rule === 'evenodd' || rule === 'nonzero') fallback.fillRule = rule
+          elements.push(fallback)
+        }
+        continue
+      }
       const element: PathElement = { id, kind: 'path', commands }
       if (rule === 'evenodd' || rule === 'nonzero') element.fillRule = rule
       elements.push(element)
@@ -132,7 +168,7 @@ export function nodesToElements(nodes: IconNode): EditorElement[] {
         y: attrNumber(attrs, 'y'),
         width,
         height,
-        rx: attrNumber(attrs, 'rx', attrNumber(attrs, 'ry')),
+        radii: uniformRadii(attrNumber(attrs, 'rx', attrNumber(attrs, 'ry'))),
       }
       elements.push(element)
       continue
@@ -168,8 +204,13 @@ export function elementsToNodes(elements: EditorElement[]): IconNode {
   return elements.map((element) => {
     switch (element.kind) {
       case 'path': {
+        if (element.rawD && !element.commands.length) {
+          const attrs: Record<string, string> = { d: element.rawD }
+          if (element.fillRule === 'evenodd') attrs['fill-rule'] = 'evenodd'
+          return ['path', attrs] as IconNode[number]
+        }
         const attrs: Record<string, string> = {
-          d: commandsToD(element.commands),
+          d: commandsToD(applyCornerRadii(element.commands, element.cornerRadii)),
         }
         if (element.fillRule === 'evenodd') attrs['fill-rule'] = 'evenodd'
         return ['path', attrs] as IconNode[number]
@@ -184,14 +225,24 @@ export function elementsToNodes(elements: EditorElement[]): IconNode {
           },
         ] as IconNode[number]
       case 'rect': {
-        const attrs: Record<string, string> = {
-          x: num(element.x),
-          y: num(element.y),
-          width: num(element.width),
-          height: num(element.height),
+        const radii = rectRadii(element)
+        if (rectHasUniformRadii(element)) {
+          const attrs: Record<string, string> = {
+            x: num(element.x),
+            y: num(element.y),
+            width: num(element.width),
+            height: num(element.height),
+          }
+          if (radii[0] > 0) attrs.rx = num(radii[0])
+          return ['rect', attrs] as IconNode[number]
         }
-        if (element.rx) attrs.rx = num(element.rx)
-        return ['rect', attrs] as IconNode[number]
+        return [
+          'path',
+          {
+            d: commandsToD(rectToCommands(element)),
+            ...rectDataAttributes(element),
+          },
+        ] as IconNode[number]
       }
       case 'line':
         return [

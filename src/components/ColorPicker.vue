@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import UiIcon from '@/components/UiIcon.vue'
-import { hexToHsv, hsvToHex, type HsvColor } from '@/utils/color'
+import { contrastOn, hexToHsv, hsvToHex, type HsvColor } from '@/utils/color'
+import { PRESET_COLORS } from '@/constants/settings'
 
 const props = defineProps<{
   modelValue: string
@@ -15,7 +16,10 @@ const emit = defineEmits<{
 
 /* Matches --sidebar-width so the panel lines up with the column it opens from. */
 const PICKER_WIDTH = 256
-const PICKER_HEIGHT = 224
+const PICKER_HEIGHT = 256
+
+/** The home page's check-in colours, pinned inside the picker. */
+const PRESET_SWATCHES = PRESET_COLORS.slice(0, 8)
 const EDGE = 12
 
 const hsv = ref<HsvColor>(hexToHsv(props.modelValue))
@@ -79,6 +83,13 @@ const setFromSaturationValue = (event: PointerEvent) => {
     value: (1 - ratioY) * 100,
   }
 }
+
+const applyPreset = (value: string) => {
+  hsv.value = hexToHsv(value)
+}
+
+const isPreset = (value: string): boolean =>
+  hex.value.toLowerCase() === value.toLowerCase()
 
 const setFromHue = (event: PointerEvent) => {
   const rail = hueRail.value
@@ -261,6 +272,29 @@ onBeforeUnmount(() => {
         <span class="sv-cursor" :style="cursorStyle" aria-hidden="true" />
       </div>
 
+      <div class="preset-row" role="group" aria-label="Preset colors">
+        <button
+          v-for="preset in PRESET_SWATCHES"
+          :key="preset"
+          type="button"
+          class="preset-swatch"
+          :class="{ 'is-active': isPreset(preset) }"
+          :style="{ backgroundColor: preset }"
+          :title="preset.toUpperCase()"
+          :aria-label="`Use color ${preset}`"
+          :aria-pressed="isPreset(preset)"
+          @click="applyPreset(preset)"
+        >
+          <UiIcon
+            v-if="isPreset(preset)"
+            name="Check"
+            :size="12"
+            :stroke-width="3"
+            :color="contrastOn(preset)"
+          />
+        </button>
+      </div>
+
       <div class="picker-row">
         <button
           v-if="supportsEyeDropper"
@@ -344,6 +378,39 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+/* The eight home-page colours sit between the gradient and the hue rail. */
+.preset-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.preset-swatch {
+  display: grid;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 22px;
+  aspect-ratio: 1;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  outline: none;
+  transition:
+    transform 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.preset-swatch:hover {
+  transform: scale(1.08);
+}
+
+.preset-swatch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .eyedropper {

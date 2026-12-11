@@ -79,7 +79,7 @@ const onFile = async (event: Event) => {
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  padding: 24px 0 0 var(--workspace-gutter);
+  padding: 24px var(--workspace-padding) 0 var(--workspace-padding);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -88,8 +88,7 @@ const onFile = async (event: Event) => {
    of the column: 24px of air on every side of the button. */
 .right-sidebar__footer {
   flex: 0 0 auto;
-  margin-left: var(--workspace-gutter);
-  padding: 24px 0;
+  padding: 24px var(--workspace-padding);
 }
 
 .upload-button {

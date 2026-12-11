@@ -26,6 +26,15 @@ const targetOf = (node: EventTarget | null): HTMLElement | null => {
   return el
 }
 
+/**
+ * Inputs sit inside a bordered `.input-box` that also holds a leading prefix
+ * (W, H, X, Y, a color swatch...). Anchoring the plate on the `<input>` itself
+ * therefore pushes it ~12px to the right of the visible field. Center on the
+ * whole box instead; everything else keeps its own rectangle.
+ */
+const anchorOf = (el: HTMLElement): Element =>
+  el.closest<HTMLElement>('.input-box') ?? el
+
 const adopt = (el: HTMLElement): void => {
   if (current === el) return
 
@@ -38,7 +47,7 @@ const adopt = (el: HTMLElement): void => {
   el.removeAttribute('title')
 
   current = el
-  showIconTooltip(text, el)
+  showIconTooltip(text, anchorOf(el))
 }
 
 function release(): void {

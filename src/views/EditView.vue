@@ -181,7 +181,7 @@ onBeforeUnmount(() => {
     :initial-library-id="libraryId"
     :initial-category-id="categoryId"
     :ignore-name="icon.custom ? icon.name : null"
-    save-label="Save icon"
+    save-label="Save"
     @save="save"
     @cancel="cancel"
   />

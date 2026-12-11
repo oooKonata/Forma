@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import UiIcon from '@/components/UiIcon.vue'
 import ColorPicker from '@/components/ColorPicker.vue'
@@ -22,6 +22,7 @@ const {
   elements,
   showGrid,
   snap,
+  vectorEditing,
 } = storeToRefs(store)
 
 const TOOLS: { id: EditorTool; label: string; icon: string; key: string }[] = [
@@ -31,6 +32,51 @@ const TOOLS: { id: EditorTool; label: string; icon: string; key: string }[] = [
   { id: 'rect', label: 'Rectangle', icon: 'Square', key: 'R' },
   { id: 'circle', label: 'Ellipse', icon: 'Circle', key: 'C' },
 ]
+
+/** Toolbar entries shown while point editing replaces the regular tools. */
+const EDIT_TOOLS = [
+  { key: 'move', label: 'Move', icon: 'Move' },
+  { key: 'lasso', label: 'Lasso', icon: 'Lasso' },
+  { key: 'paint', label: 'Paint', icon: 'Paintbrush' },
+  { key: 'bend', label: 'Bend', icon: 'Spline' },
+  { key: 'cut', label: 'Cut', icon: 'Scissors' },
+  { key: 'erase', label: 'Erase', icon: 'Eraser' },
+] as const
+
+type EditToolKey = (typeof EDIT_TOOLS)[number]['key']
+
+/** Selected point tool. All entries share the same point-editing surface. */
+const activeEditTool = ref<EditToolKey>('move')
+
+const chooseEditTool = (key: EditToolKey): void => {
+  activeEditTool.value = key
+  if (key === 'move') store.selectAnchor(null)
+}
+
+/** Point editing only applies to paths and lines. */
+const canEditVector = computed(() => Boolean(selected.value))
+
+const editModeTitle = computed(() =>
+  canEditVector.value ? 'Edit mode' : 'Select an object to edit its points',
+)
+
+const enterVectorEdit = (): void => {
+  const element = selected.value
+  if (!element) return
+  activeEditTool.value = 'move'
+  store.penCancel()
+  store.enterVectorEdit(element.id)
+}
+
+/** One slot, two actions: open point editing or leave it. */
+const modeToggleTitle = computed(() =>
+  vectorEditing.value ? 'Exit edit mode' : editModeTitle.value,
+)
+
+const toggleMode = (): void => {
+  if (vectorEditing.value) store.exitVectorEdit()
+  else enterVectorEdit()
+}
 
 const colorOpen = ref(false)
 const colorAnchor = ref<HTMLElement | null>(null)
@@ -55,73 +101,121 @@ const display = (value: number): string =>
 
 <template>
   <div class="edit-toolbar">
-    <div class="toolbar-row toolbar-tools">
-      <div class="tool-cluster" role="toolbar" aria-label="Tools">
-        <button
-          v-for="entry in TOOLS"
-          :key="entry.id"
-          type="button"
-          class="tool-button"
-          :class="{ 'is-active': tool === entry.id }"
-          :title="`${entry.label} (${entry.key})`"
-          :aria-pressed="tool === entry.id"
-          @click="setTool(entry.id)"
-        >
-          <UiIcon :name="entry.icon" :size="16" :stroke-width="2" />
-        </button>
-      </div>
+    <div
+      class="toolbar-row toolbar-tools"
+      :class="{ 'toolbar-vector': vectorEditing }"
+    >
+      <template v-if="!vectorEditing">
+        <div class="tool-cluster" role="toolbar" aria-label="Tools">
+          <button
+            v-for="entry in TOOLS"
+            :key="entry.id"
+            type="button"
+            class="tool-button"
+            :class="{ 'is-active': tool === entry.id }"
+            :title="`${entry.label} (${entry.key})`"
+            :aria-pressed="tool === entry.id"
+            @click="setTool(entry.id)"
+          >
+            <UiIcon :name="entry.icon" :size="16" :stroke-width="2" />
+          </button>
+        </div>
 
-      <span class="divider" aria-hidden="true" />
+        <span class="divider" aria-hidden="true" />
 
-      <div class="tool-cluster" aria-label="Edit">
-        <button
-          type="button"
-          class="tool-button"
-          title="Undo (⌘Z)"
-          :disabled="!canUndo"
-          @click="store.undo()"
-        >
-          <UiIcon name="Undo2" :size="16" :stroke-width="2" />
+        <div class="tool-cluster" aria-label="Edit">
+          <button
+            type="button"
+            class="tool-button"
+            title="Undo (⌘Z)"
+            :disabled="!canUndo"
+            @click="store.undo()"
+          >
+            <UiIcon name="Undo2" :size="16" :stroke-width="2" />
+          </button>
+          <button
+            type="button"
+            class="tool-button"
+            title="Redo (⇧⌘Z)"
+            :disabled="!canRedo"
+            @click="store.redo()"
+          >
+            <UiIcon name="Redo2" :size="16" :stroke-width="2" />
+          </button>
+          <button
+            type="button"
+            class="tool-button"
+            title="Duplicate (⌘D)"
+            :disabled="!selected"
+            @click="store.duplicateSelected()"
+          >
+            <UiIcon name="CopyPlus" :size="16" :stroke-width="2" />
+          </button>
+          <button
+            type="button"
+            class="tool-button"
+            title="Delete"
+            :disabled="!selected"
+            @click="store.removeSelected()"
+          >
+            <UiIcon name="Trash2" :size="16" :stroke-width="2" />
+          </button>
+          <button
+            type="button"
+            class="tool-button"
+            title="Clear canvas"
+            :disabled="!elements.length"
+            @click="store.clearAll()"
+          >
+            <UiIcon name="Eraser" :size="16" :stroke-width="2" />
+          </button>
+        </div>
+      </template>
+
+      <template v-else>
+        <div class="tool-cluster" role="toolbar" aria-label="Point editing">
+          <button
+            v-for="entry in EDIT_TOOLS"
+            :key="entry.key"
+            type="button"
+            class="edit-tool"
+            :class="{ 'is-active': entry.key === activeEditTool }"
+            :aria-label="entry.label"
+            :aria-pressed="entry.key === activeEditTool"
+            @click="chooseEditTool(entry.key)"
+          >
+            <UiIcon :name="entry.icon" :size="16" :stroke-width="2" />
+            <span>{{ entry.label }}</span>
+          </button>
+        </div>
+
+        <span class="divider" aria-hidden="true" />
+
+        <button type="button" class="edit-tool" disabled aria-label="More">
+          <span>More</span>
+          <UiIcon name="ChevronDown" :size="16" :stroke-width="2" />
         </button>
-        <button
-          type="button"
-          class="tool-button"
-          title="Redo (⇧⌘Z)"
-          :disabled="!canRedo"
-          @click="store.redo()"
-        >
-          <UiIcon name="Redo2" :size="16" :stroke-width="2" />
-        </button>
-        <button
-          type="button"
-          class="tool-button"
-          title="Duplicate (⌘D)"
-          :disabled="!selected"
-          @click="store.duplicateSelected()"
-        >
-          <UiIcon name="CopyPlus" :size="16" :stroke-width="2" />
-        </button>
-        <button
-          type="button"
-          class="tool-button"
-          title="Delete"
-          :disabled="!selected"
-          @click="store.removeSelected()"
-        >
-          <UiIcon name="Trash2" :size="16" :stroke-width="2" />
-        </button>
-        <button
-          type="button"
-          class="tool-button"
-          title="Clear canvas"
-          :disabled="!elements.length"
-          @click="store.clearAll()"
-        >
-          <UiIcon name="Eraser" :size="16" :stroke-width="2" />
-        </button>
-      </div>
+      </template>
 
       <span class="spacer" />
+
+      <!-- Mode switch stays in place; only the glyph and action swap. -->
+      <button
+        type="button"
+        class="tool-button"
+        :title="modeToggleTitle"
+        :aria-label="modeToggleTitle"
+        :disabled="!vectorEditing && !canEditVector"
+        @click="toggleMode"
+      >
+        <UiIcon
+          :name="vectorEditing ? 'X' : 'VectorSquare'"
+          :size="16"
+          :stroke-width="2"
+        />
+      </button>
+
+      <span class="divider" aria-hidden="true" />
 
       <div class="tool-cluster" aria-label="Canvas view">
         <button
@@ -240,7 +334,7 @@ const display = (value: number): string =>
   border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
-  color: var(--muted);
+  color: var(--ink);
   cursor: pointer;
   transition:
     background 120ms ease,
@@ -264,9 +358,48 @@ const display = (value: number): string =>
   opacity: 0.3;
 }
 
+/* Point-editing tools keep their labels, but share the toolbar's 32px
+   rhythm and the same active treatment as the regular icon buttons. */
+.edit-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  line-height: 32px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    color 120ms ease,
+    border-color 120ms ease;
+}
+
+.edit-tool:hover:not(:disabled) {
+  background: var(--hover-fill);
+  color: var(--ink);
+}
+
+.edit-tool.is-active {
+  border-color: var(--line-strong);
+  background: var(--hover-fill);
+  color: var(--ink);
+}
+
+.edit-tool:disabled {
+  cursor: default;
+  opacity: 0.3;
+}
+
 .divider {
   width: 1px;
-  height: 20px;
+  height: 16px;
   margin: 0 4px;
   background: var(--line);
 }

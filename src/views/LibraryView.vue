@@ -238,11 +238,11 @@ onBeforeUnmount(() => {
 <style scoped>
 .library {
   min-height: 420px;
-  padding-top: 24px;
 }
 
-/* Section titles already bring their own 24px; no extra top offset. */
-.library.is-grouped {
+/* The viewport owns the top inset now; the first section title must not
+   repeat it, while later titles keep their 24px section gap. */
+.library-section:first-child .section-head {
   padding-top: 0;
 }
 

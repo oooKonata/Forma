@@ -14,8 +14,19 @@ export interface PathElement {
   id: string
   kind: 'path'
   commands: PathCommand[]
+  /**
+   * Original `d` kept when the parser cannot model the path. It is rendered
+   * verbatim so unsupported SVG syntax is visible instead of silently lost.
+   */
+  rawD?: string
   /** Preserve even-odd holes when a filled icon is converted back to nodes. */
   fillRule?: 'nonzero' | 'evenodd'
+  /**
+   * Per-vertex corner radius, keyed by the command index whose endpoint is the
+   * vertex (`p{index}end`). Stored as parameters so they stay editable; the
+   * renderer and the exporter bake them into arcs.
+   */
+  cornerRadii?: Record<string, number>
 }
 
 export interface CircleElement {
@@ -26,6 +37,9 @@ export interface CircleElement {
   r: number
 }
 
+/** Corner radii in visual order: top-left, top-right, bottom-right, bottom-left. */
+export type RectRadii = [number, number, number, number]
+
 export interface RectElement {
   id: string
   kind: 'rect'
@@ -33,7 +47,8 @@ export interface RectElement {
   y: number
   width: number
   height: number
-  rx: number
+  /** Each corner can round independently; equal values behave like a plain rounded rect. */
+  radii: RectRadii
 }
 
 export interface LineElement {

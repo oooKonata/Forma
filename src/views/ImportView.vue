@@ -61,7 +61,7 @@ onMounted(() => {
     :initial-library-id="activeLibraryId"
     :warnings="draft.warnings"
     allow-builtin-library
-    save-label="Save icon"
+    save-label="Save"
     @save="save"
     @cancel="cancel"
   />

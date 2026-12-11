@@ -110,28 +110,27 @@ const layouts: Layout[] = [
   {
     code: '2',
     name: 'Two columns',
-    spec: '280 / 1fr',
+    spec: '304 / 1fr',
     note: 'An index or control rail beside the content. The rail is fixed, the main column takes the rest.',
     segments: [
-      { size: 280, label: '280' },
-      { size: 1088, label: '1fr · 1088', main: true },
+      { size: 304, label: '304' },
+      { size: 1112, label: '1fr', main: true },
     ],
   },
   {
     code: '3',
     name: 'Three columns',
-    spec: '280 / 808 / 280',
+    spec: '304 / 808 / 304',
     note: 'Controls, a fixed working column and an inspector. Each column owns its own scroll.',
     segments: [
-      { size: 280, label: '280' },
+      { size: 304, label: '304' },
       { size: 808, label: '808', main: true },
-      { size: 280, label: '280' },
+      { size: 304, label: '304' },
     ],
   },
 ]
 
 const tileGrid = Array.from({ length: 6 }, (_, index) => index)
-const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a58']
 </script>
 
 <template>
@@ -230,50 +229,43 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
       </div>
     </section>
 
-    <!-- 03 Spacing -->
+    <!-- 03 Space & radius -->
     <section class="spec-section" aria-labelledby="spec-space">
       <div class="spec-rail">
         <span class="spec-index">03</span>
-        <h2 id="spec-space" class="spec-title">Spacing</h2>
+        <h2 id="spec-space" class="spec-title">Space &amp; radius</h2>
         <p class="spec-note">
-          Every gap and pad comes from the 4px ladder. Odd values are not part of
-          the system; if a layout needs 18, the layout is wrong.
+          Every gap and pad comes from the 4px ladder. Radius follows the size of
+          the surface it rounds; pills are fully round.
         </p>
       </div>
       <div class="spec-body">
-        <ul class="space-list">
-          <li v-for="item in spaceScale" :key="item.step" class="space-row">
-            <span class="space-bar" :style="{ width: `${item.step * 3}px` }" />
-            <span class="space-note">{{ item.note }}</span>
-          </li>
-        </ul>
-      </div>
-    </section>
+        <div class="spec-block">
+          <h3 class="spec-subtitle">Spacing</h3>
+          <ul class="space-list">
+            <li v-for="item in spaceScale" :key="item.step" class="space-row">
+              <span class="space-bar" :style="{ width: `${item.step * 3}px` }" />
+              <span class="space-note">{{ item.note }}</span>
+            </li>
+          </ul>
+        </div>
 
-    <!-- 04 Radius -->
-    <section class="spec-section" aria-labelledby="spec-radius">
-      <div class="spec-rail">
-        <span class="spec-index">04</span>
-        <h2 id="spec-radius" class="spec-title">Radius</h2>
-        <p class="spec-note">
-          Radius follows the size of the thing it rounds: the bigger the surface,
-          the larger the curve. Pills are fully round.
-        </p>
-      </div>
-      <div class="spec-body">
-        <ul class="radius-grid">
-          <li v-for="item in radii" :key="item.value" class="radius-card">
-            <span class="radius-box" :style="{ borderRadius: item.value }" />
-            <span class="radius-note">{{ item.note }}</span>
-          </li>
-        </ul>
+        <div class="spec-block">
+          <h3 class="spec-subtitle">Radius</h3>
+          <ul class="radius-grid">
+            <li v-for="item in radii" :key="item.value" class="radius-card">
+              <span class="radius-box" :style="{ borderRadius: item.value }" />
+              <span class="radius-note">{{ item.note }}</span>
+            </li>
+          </ul>
+        </div>
       </div>
     </section>
 
     <!-- 05 Controls -->
     <section class="spec-section" aria-labelledby="spec-controls">
       <div class="spec-rail">
-        <span class="spec-index">05</span>
+        <span class="spec-index">04</span>
         <h2 id="spec-controls" class="spec-title">Controls</h2>
         <p class="spec-note">
           One control height, pill buttons, softly rounded fields, one icon size
@@ -320,21 +312,13 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
           </div>
         </div>
 
-        <div class="spec-block">
-          <h3 class="spec-subtitle">Search</h3>
-          <div class="demo-search">
-            <UiIcon name="Search" :size="16" :stroke-width="2" />
-            <span class="demo-search-text">Search icons</span>
-            <kbd class="demo-kbd">/</kbd>
-          </div>
-        </div>
       </div>
     </section>
 
     <!-- 06 Icons -->
     <section class="spec-section" aria-labelledby="spec-icons">
       <div class="spec-rail">
-        <span class="spec-index">06</span>
+        <span class="spec-index">05</span>
         <h2 id="spec-icons" class="spec-title">Icons</h2>
         <p class="spec-note">
           One family, one stroke, round caps. Size follows context — a control
@@ -356,11 +340,11 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
     <!-- 07 Components -->
     <section class="spec-section" aria-labelledby="spec-components">
       <div class="spec-rail">
-        <span class="spec-index">07</span>
+        <span class="spec-index">06</span>
         <h2 id="spec-components" class="spec-title">Components</h2>
         <p class="spec-note">
           The pieces that carry the library: the tile, the preview panel, the
-          anchor row, the action row and the colour swatch.
+          anchor row and the empty states.
         </p>
       </div>
       <div class="spec-body">
@@ -417,31 +401,6 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
         </div>
 
         <div class="spec-block">
-          <h3 class="spec-subtitle">Action row</h3>
-          <div class="demo-actions is-panel">
-            <span class="demo-action is-wide">
-              <UiIcon name="Download" :size="16" />
-              <span>Download</span>
-            </span>
-            <span class="demo-action"><UiIcon name="Copy" :size="16" /></span>
-            <span class="demo-action"><UiIcon name="Sparkles" :size="16" /></span>
-            <span class="demo-action"><UiIcon name="Trash2" :size="16" /></span>
-          </div>
-        </div>
-
-        <div class="spec-block">
-          <h3 class="spec-subtitle">Colour swatch</h3>
-          <div class="swatch-row">
-            <span
-              v-for="colour in swatchRow"
-              :key="colour"
-              class="demo-swatch"
-              :style="{ background: colour }"
-            />
-          </div>
-        </div>
-
-        <div class="spec-block">
           <h3 class="spec-subtitle">Empty library</h3>
           <div class="demo-empty">
             <UiIcon name="Upload" :size="32" :stroke-width="1.35" />
@@ -468,7 +427,7 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
     <!-- 08 Layout -->
     <section class="spec-section" aria-labelledby="spec-layout">
       <div class="spec-rail">
-        <span class="spec-index">08</span>
+        <span class="spec-index">07</span>
         <h2 id="spec-layout" class="spec-title">Layout</h2>
         <p class="spec-note">
           Column count follows the job, not the route: one column for reading or
@@ -507,8 +466,10 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
           </article>
         </div>
         <p class="layout-footnote">
-          The canvas is fixed at 1416 with 24px page padding; below that the
-          window scrolls sideways rather than squeezing a column.
+          The canvas is fixed at 1416. The frame itself holds no padding: each
+          column owns its own 24px inset, so the divider always sits 24px from
+          the content on both sides. Narrower windows scroll sideways rather
+          than squeezing a column.
         </p>
       </div>
     </section>
@@ -864,35 +825,6 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
   font-weight: 450;
 }
 
-.demo-search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  max-width: 256px;
-  height: 36px;
-  padding: 0 7px 0 11px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--paper-card);
-  color: var(--muted);
-}
-
-.demo-search-text {
-  flex: 1;
-  font-size: var(--text-body);
-}
-
-.demo-kbd {
-  padding: 0 5px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  color: var(--muted);
-  font-family: var(--font-ui);
-  font-size: var(--text-caption);
-  line-height: 16px;
-}
-
 /* Icons */
 
 .icon-grid {
@@ -921,8 +853,7 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
   height: 148px;
 }
 
-.tile-row,
-.swatch-row {
+.tile-row {
   display: flex;
   gap: 8px;
   margin-bottom: 12px;
@@ -1073,13 +1004,6 @@ const swatchRow = ['#1b1a16', '#2d5bff', '#8a5cf6', '#ff5a36', '#d8a33a', '#3f7a
 
 .demo-anchor.is-active .demo-count {
   color: var(--accent);
-}
-
-.demo-swatch {
-  width: 36px;
-  height: 36px;
-  border: 1px solid var(--line);
-  border-radius: 50%;
 }
 
 .demo-empty {

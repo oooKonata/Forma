@@ -180,7 +180,7 @@ onBeforeUnmount(() => {
   gap: 8px;
   width: 100%;
   height: 36px;
-  padding: 0 7px 0 11px;
+  padding: 0 11px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--paper-card);

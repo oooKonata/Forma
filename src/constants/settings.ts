@@ -35,10 +35,7 @@ export const clampSize = (value: number) =>
   )
 
 export const clampStroke = (value: number) =>
-  Math.min(
-    STROKE_MAX,
-    Math.max(STROKE_MIN, Math.round(value / STROKE_STEP) * STROKE_STEP),
-  )
+  Math.min(STROKE_MAX, Math.max(STROKE_MIN, Math.round(value * 100) / 100))
 
 export const isStrokeOption = (value: unknown): value is number =>
   typeof value === 'number' &&
