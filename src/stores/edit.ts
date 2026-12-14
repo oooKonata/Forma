@@ -23,7 +23,7 @@ import {
   splitSegment,
   translateCommands,
 } from '@/utils/svg-path'
-import type { PenPoint } from '@/utils/svg-path'
+import type { PenPoint, Point } from '@/utils/svg-path'
 import {
   RECT_RADIUS_MAX,
   clampRectRadii,
@@ -32,6 +32,7 @@ import {
   uniformRadii,
 } from '@/utils/rect-path'
 import { ellipseCommands } from '@/utils/icon-nodes'
+import { flipElement, rotateElement } from '@/utils/icon-transform'
 import { createElementId, elementsToSvg } from '@/utils/svg-document'
 import type { IconPaint } from '@/types/icon'
 
@@ -42,8 +43,26 @@ const DEFAULT_RADIUS = 2
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 
+/**
+ * A path vertex with the neighbours and segment indices the smooth/corner
+ * toggle needs. `incomingIndex` / `outgoingIndex` are -1 when the vertex is
+ * joined by the implicit Z closing edge, which cannot carry a handle.
+ */
+interface PointEditFrame {
+  index: number
+  anchor: Point
+  previous: Point | null
+  next: Point | null
+  incomingIndex: number
+  outgoingIndex: number
+  smooth: boolean
+}
+
 /** Rounds to tenths: radii step by 0.1 (arrow keys, sliders). */
 const roundHundredth = (value: number): number => Math.round(value * 100) / 100
+
+/** Rounds to 1e-3: keeps generated tangent handles free of float noise. */
+const roundThousand = (value: number): number => Math.round(value * 1000) / 1000
 
 export const useEditStore = defineStore('edit', () => {
   const elements = ref<EditorElement[]>([])
@@ -122,18 +141,66 @@ export const useEditStore = defineStore('edit', () => {
   const canUndo = computed(() => past.value.length > 0)
   const canRedo = computed(() => future.value.length > 0)
 
-  const snapshot = (): void => {
-    past.value.push(JSON.stringify(elements.value))
+  /** Nesting depth of a continuous edit; while positive snapshot() coalesces. */
+  let historyHoldDepth = 0
+  /** Document state captured by the first snapshot() inside the current hold. */
+  let holdBaseline: string | null = null
+
+  const pushHistory = (state: string): void => {
+    // A gesture that ends where it started (or a no-op edit) must not cost an
+    // undo press: the document it would restore is already on the stack top.
+    if (past.value[past.value.length - 1] === state) return
+    past.value.push(state)
     if (past.value.length > HISTORY_LIMIT) past.value.shift()
     future.value = []
   }
 
+  /**
+   * Records the document before an edit. During a hold (a drag, a resize
+   * gesture) only the first call keeps a baseline, so the whole gesture ends up
+   * as one undo step.
+   */
+  const snapshot = (): void => {
+    if (historyHoldDepth > 0) {
+      if (holdBaseline === null) holdBaseline = JSON.stringify(elements.value)
+      return
+    }
+    pushHistory(JSON.stringify(elements.value))
+  }
+
+  const clearHistoryHold = (): void => {
+    historyHoldDepth = 0
+    holdBaseline = null
+  }
+
+  /** Starts a continuous edit whose edits collapse into one undo step. */
+  const beginHistoryHold = (): void => {
+    historyHoldDepth += 1
+  }
+
+  /**
+   * Ends one level of a continuous edit. The outermost end pushes the pre-edit
+   * state once, and only when the document actually changed.
+   */
+  const endHistoryHold = (): void => {
+    if (historyHoldDepth === 0) return
+    historyHoldDepth -= 1
+    if (historyHoldDepth > 0) return
+    const baseline = holdBaseline
+    holdBaseline = null
+    if (baseline === null) return
+    if (baseline === JSON.stringify(elements.value)) return
+    pushHistory(baseline)
+  }
+
   const restore = (raw: string): void => {
+    clearHistoryHold()
     elements.value = JSON.parse(raw) as EditorElement[]
     if (!elements.value.some((element) => element.id === selectedId.value)) {
       selectedId.value = elements.value[0]?.id ?? null
     }
     selectedAnchorId.value = null
+    selectedAnchorIds.value = []
     vectorEditOriginal.value = null
     vectorEditDirty.value = false
     if (vectorEditId.value) {
@@ -149,13 +216,11 @@ export const useEditStore = defineStore('edit', () => {
       selectedIds.value = [selectedId.value]
     }
     if (!selectedIds.value.length) selectedId.value = null
-    selectedAnchorIds.value = selectedAnchorIds.value.filter((id) =>
-      anchors.value.some((anchor) => anchor.id === id),
-    )
     syncCornerMode()
   }
 
   const undo = (): void => {
+    clearHistoryHold()
     const previous = past.value.pop()
     if (!previous) return
     future.value.push(JSON.stringify(elements.value))
@@ -163,6 +228,7 @@ export const useEditStore = defineStore('edit', () => {
   }
 
   const redo = (): void => {
+    clearHistoryHold()
     const next = future.value.pop()
     if (!next) return
     past.value.push(JSON.stringify(elements.value))
@@ -189,6 +255,7 @@ export const useEditStore = defineStore('edit', () => {
     past.value = []
     future.value = []
     baseline.value = null
+    clearHistoryHold()
     syncCornerMode()
   }
 
@@ -210,6 +277,30 @@ export const useEditStore = defineStore('edit', () => {
     if (markDirty && vectorEditId.value === id && vectorEditOriginal.value) {
       vectorEditDirty.value = true
     }
+  }
+
+  /** Hides an object: hidden elements are still editable but not saved. */
+  const setElementHidden = (id: string, hidden: boolean): void => {
+    const element = elements.value.find((entry) => entry.id === id)
+    if (!element) return
+    const next = clone(element)
+    if (hidden) next.hidden = true
+    else delete next.hidden
+    if (next.hidden === element.hidden) return
+    snapshot()
+    updateElement(id, next)
+  }
+
+  /** Locks an object: the canvas ignores pointer input for it while locked. */
+  const setElementLocked = (id: string, locked: boolean): void => {
+    const element = elements.value.find((entry) => entry.id === id)
+    if (!element) return
+    const next = clone(element)
+    if (locked) next.locked = true
+    else delete next.locked
+    if (next.locked === element.locked) return
+    snapshot()
+    updateElement(id, next)
   }
 
   /**
@@ -651,7 +742,15 @@ export const useEditStore = defineStore('edit', () => {
 
   const deleteAnchor = (commandIndex: number): void => {
     const element = selected.value
-    if (!element || element.kind !== 'path') return
+    // Only the path open in point editing may lose a vertex; otherwise Delete
+    // on the canvas falls through to removing the whole object.
+    if (
+      !element ||
+      element.kind !== 'path' ||
+      element.id !== vectorEditId.value
+    ) {
+      return
+    }
     const next = clone(element)
     snapshot()
     if (removeCommand(next.commands, commandIndex)) {
@@ -670,6 +769,67 @@ export const useEditStore = defineStore('edit', () => {
     } else {
       past.value.pop()
     }
+  }
+
+  /**
+   * Deletes every picked point of the point-edited path in one undo step.
+   * Movetos are guarded and a path never drops below one moveto plus one
+   * drawable point; the stale anchor selection is cleared afterwards.
+   */
+  const deleteSelectedPoints = (): void => {
+    const path = editingPath.value
+    if (!path) return
+    const ids = selectedAnchorIds.value.length
+      ? selectedAnchorIds.value
+      : selectedAnchorId.value
+        ? [selectedAnchorId.value]
+        : []
+    if (!ids.length) return
+    const indices = new Set<number>()
+    pathAnchors(path.commands).forEach((anchor) => {
+      if (anchor.kind !== 'end' || anchor.commandIndex === undefined) return
+      if (ids.includes(anchor.id)) indices.add(anchor.commandIndex)
+    })
+    if (!indices.size) return
+    const next = clone(path)
+    const removed: number[] = []
+    ;[...indices]
+      .sort((a, b) => b - a)
+      .forEach((index) => {
+        const command = next.commands[index]
+        if (!command || command.type === 'M' || command.type === 'Z') return
+        // One moveto plus one drawable point is the minimum a path may keep.
+        const drawable = next.commands.filter(
+          (entry) => entry.type !== 'Z',
+        ).length
+        if (drawable <= 2) return
+        if (removeCommand(next.commands, index)) removed.push(index)
+      })
+    if (!removed.length) return
+    if (path.cornerRadii) {
+      // Remaining radii keys were vertex indices; renumber them in place.
+      const removedSet = new Set(removed)
+      const remapped = new Map<number, number>()
+      let cursor = 0
+      path.commands.forEach((_, oldIndex) => {
+        if (removedSet.has(oldIndex)) return
+        remapped.set(oldIndex, cursor)
+        cursor += 1
+      })
+      const radii: Record<string, number> = {}
+      Object.entries(path.cornerRadii).forEach(([key, value]) => {
+        const oldIndex = Number(key)
+        if (removedSet.has(oldIndex)) return
+        const mapped = remapped.get(oldIndex)
+        if (mapped !== undefined) radii[String(mapped)] = value
+      })
+      if (Object.keys(radii).length) next.cornerRadii = radii
+      else delete next.cornerRadii
+    }
+    snapshot()
+    updateElement(path.id, next)
+    selectedAnchorId.value = null
+    selectedAnchorIds.value = []
   }
 
   /** Radius is editable for rectangles; otherwise it sets the next rect's radius. */
@@ -1049,6 +1209,287 @@ interface ElementBox {
     )
   }
 
+  /**
+   * Sets the selection's box from the inspector fields. `x`/`y` move the whole
+   * group by one shared delta; `width`/`height` scale it about the box's
+   * top-left (a single object resizes exactly, with the usual 0.5 minimum).
+   * Omitted axes keep their current value.
+   */
+  const setSelectionBox = (box: {
+    x?: number
+    y?: number
+    width?: number
+    height?: number
+  }): void => {
+    const entries = selectedElements.value
+    const bounds = selectionBounds.value
+    if (!entries.length || !bounds) return
+    const pick = (value: number | undefined, fallback: number): number =>
+      value !== undefined && Number.isFinite(value) ? value : fallback
+    const targetX = pick(box.x, bounds.x)
+    const targetY = pick(box.y, bounds.y)
+    const targetWidth = pick(box.width, bounds.width)
+    const targetHeight = pick(box.height, bounds.height)
+    if (
+      sameNumber(targetX, bounds.x) &&
+      sameNumber(targetY, bounds.y) &&
+      sameNumber(targetWidth, bounds.width) &&
+      sameNumber(targetHeight, bounds.height)
+    ) {
+      return
+    }
+    snapshot()
+    if (entries.length === 1) {
+      // Matches setElementSize: typed sizes keep stored radii.
+      applyResize(
+        clone(entries[0]!),
+        {
+          x: targetX,
+          y: targetY,
+          width: Math.max(0.5, targetWidth),
+          height: Math.max(0.5, targetHeight),
+        },
+        true,
+      )
+      return
+    }
+    entries.forEach((element) => rememberBaseline(element))
+    applyResizeSelection(
+      entries.map((element) => clone(element)),
+      bounds,
+      {
+        x: targetX,
+        y: targetY,
+        width: Math.max(0.01, targetWidth),
+        height: Math.max(0.01, targetHeight),
+      },
+    )
+  }
+
+  /**
+   * Aligns every selected object to the selection box; the box itself does not
+   * move, so picking the outermost object keeps it fixed.
+   */
+  const alignSelection = (
+    mode:
+      | 'left'
+      | 'center-x'
+      | 'right'
+      | 'top'
+      | 'center-y'
+      | 'bottom',
+  ): void => {
+    const bounds = selectionBounds.value
+    if (!bounds || !selectedElements.value.length) return
+    const pending = selectedElements.value
+      .map((element) => {
+        const box = boundsOf(element)
+        if (!box) return null
+        let dx = 0
+        let dy = 0
+        switch (mode) {
+          case 'left':
+            dx = bounds.x - box.x
+            break
+          case 'center-x':
+            dx = bounds.x + bounds.width / 2 - (box.x + box.width / 2)
+            break
+          case 'right':
+            dx = bounds.x + bounds.width - (box.x + box.width)
+            break
+          case 'top':
+            dy = bounds.y - box.y
+            break
+          case 'center-y':
+            dy = bounds.y + bounds.height / 2 - (box.y + box.height / 2)
+            break
+          case 'bottom':
+            dy = bounds.y + bounds.height - (box.y + box.height)
+            break
+        }
+        return sameNumber(dx, 0) && sameNumber(dy, 0)
+          ? null
+          : { element, dx, dy }
+      })
+      .filter(
+        (move): move is { element: EditorElement; dx: number; dy: number } =>
+          move !== null,
+      )
+    if (!pending.length) return
+    snapshot()
+    pending.forEach(({ element, dx, dy }) => {
+      rememberBaseline(element)
+      updateElement(element.id, translateElement(element, dx, dy))
+    })
+  }
+
+  /**
+   * Spreads the selected objects evenly on one axis: the first and last keep
+   * their place, the objects between them get equal gaps. Needs >= 3 objects.
+   */
+  const distributeSelection = (axis: 'x' | 'y'): void => {
+    const boxes = selectedElements.value
+      .map((element) => ({ element, box: boundsOf(element) }))
+      .filter(
+        (entry): entry is { element: EditorElement; box: ElementBox } =>
+          entry.box !== null,
+      )
+    if (boxes.length < 3) return
+    const startKey = axis === 'x' ? 'x' : 'y'
+    const sizeKey = axis === 'x' ? 'width' : 'height'
+    const sorted = [...boxes].sort((a, b) => a.box[startKey] - b.box[startKey])
+    const first = sorted[0]!
+    const last = sorted[sorted.length - 1]!
+    const span = last.box[startKey] + last.box[sizeKey] - first.box[startKey]
+    const total = sorted.reduce((sum, entry) => sum + entry.box[sizeKey], 0)
+    const gap = (span - total) / (sorted.length - 1)
+    let cursor = first.box[startKey]
+    const pending = sorted
+      .map((entry) => {
+        const target = cursor
+        cursor += entry.box[sizeKey] + gap
+        const delta = target - entry.box[startKey]
+        return sameNumber(delta, 0)
+          ? null
+          : {
+              element: entry.element,
+              dx: axis === 'x' ? delta : 0,
+              dy: axis === 'y' ? delta : 0,
+            }
+      })
+      .filter(
+        (move): move is { element: EditorElement; dx: number; dy: number } =>
+          move !== null,
+      )
+    if (!pending.length) return
+    snapshot()
+    pending.forEach(({ element, dx, dy }) => {
+      rememberBaseline(element)
+      updateElement(element.id, translateElement(element, dx, dy))
+    })
+  }
+
+  /** Replaces the layer order, skipping the snapshot when nothing moved. */
+  const commitLayerOrder = (list: EditorElement[]): void => {
+    if (
+      list.every(
+        (element, index) => element.id === elements.value[index]?.id,
+      )
+    ) {
+      return
+    }
+    snapshot()
+    elements.value = list
+  }
+
+  /** Raises the selected objects one layer, keeping their relative order. */
+  const raiseSelection = (): void => {
+    if (!selectedIds.value.length) return
+    const selectedSet = new Set(selectedIds.value)
+    const list = elements.value.slice()
+    for (let index = list.length - 2; index >= 0; index -= 1) {
+      const current = list[index]!
+      const next = list[index + 1]!
+      if (selectedSet.has(current.id) && !selectedSet.has(next.id)) {
+        list[index] = next
+        list[index + 1] = current
+      }
+    }
+    commitLayerOrder(list)
+  }
+
+  /** Lowers the selected objects one layer, keeping their relative order. */
+  const lowerSelection = (): void => {
+    if (!selectedIds.value.length) return
+    const selectedSet = new Set(selectedIds.value)
+    const list = elements.value.slice()
+    for (let index = 1; index < list.length; index += 1) {
+      const current = list[index]!
+      const previous = list[index - 1]!
+      if (selectedSet.has(current.id) && !selectedSet.has(previous.id)) {
+        list[index - 1] = current
+        list[index] = previous
+      }
+    }
+    commitLayerOrder(list)
+  }
+
+  /** Puts every selected object on top (later in the array paints on top). */
+  const bringSelectionToFront = (): void => {
+    if (!selectedIds.value.length) return
+    const selectedSet = new Set(selectedIds.value)
+    const selected = elements.value.filter((entry) =>
+      selectedSet.has(entry.id),
+    )
+    const rest = elements.value.filter((entry) => !selectedSet.has(entry.id))
+    commitLayerOrder([...rest, ...selected])
+  }
+
+  /** Puts every selected object on the bottom, keeping their order. */
+  const sendSelectionToBack = (): void => {
+    if (!selectedIds.value.length) return
+    const selectedSet = new Set(selectedIds.value)
+    const selected = elements.value.filter((entry) =>
+      selectedSet.has(entry.id),
+    )
+    const rest = elements.value.filter((entry) => !selectedSet.has(entry.id))
+    commitLayerOrder([...selected, ...rest])
+  }
+
+  /**
+   * Bakes a rotation about the selection box center. Every object becomes a
+   * path: primitives are flattened to cubics/lines first so the transform can
+   * be applied to the command list directly.
+   */
+  const rotateSelection = (degrees: number): void => {
+    if (!Number.isFinite(degrees)) return
+    const normalized = ((degrees % 360) + 360) % 360
+    if (normalized < 1e-9 || 360 - normalized < 1e-9) return
+    const bounds = selectionBounds.value
+    if (!bounds || !selectedElements.value.length) return
+    const centerX = bounds.x + bounds.width / 2
+    const centerY = bounds.y + bounds.height / 2
+    const pending = selectedElements.value
+      .map((element) => ({
+        element,
+        path: rotateElement(element, degrees, centerX, centerY),
+      }))
+      .filter(
+        (entry): entry is { element: EditorElement; path: PathElement } =>
+          entry.path !== null,
+      )
+    if (!pending.length) return
+    snapshot()
+    pending.forEach(({ element, path }) => {
+      updateElement(element.id, path)
+    })
+    // Point editing may be open on one of these paths.
+    syncCornerMode()
+  }
+
+  /** Mirrors every selected object about the selection box center line. */
+  const flipSelection = (axis: 'horizontal' | 'vertical'): void => {
+    const bounds = selectionBounds.value
+    if (!bounds || !selectedElements.value.length) return
+    const centerX = bounds.x + bounds.width / 2
+    const centerY = bounds.y + bounds.height / 2
+    const pending = selectedElements.value
+      .map((element) => ({
+        element,
+        path: flipElement(element, axis, centerX, centerY),
+      }))
+      .filter(
+        (entry): entry is { element: EditorElement; path: PathElement } =>
+          entry.path !== null,
+      )
+    if (!pending.length) return
+    snapshot()
+    pending.forEach(({ element, path }) => {
+      updateElement(element.id, path)
+    })
+    syncCornerMode()
+  }
+
   /** Reset links in the inspector restore the icon's opening values. */
   const resetColor = (): void => {
     if (baseline.value) color.value = baseline.value.color
@@ -1104,7 +1545,12 @@ interface ElementBox {
   }
 
   const svgCode = computed(() =>
-    elementsToSvg(elements.value, strokeWidth.value, color.value),
+    // Hidden objects are working state; the saved SVG only contains visible ones.
+    elementsToSvg(
+      elements.value.filter((element) => !element.hidden),
+      strokeWidth.value,
+      color.value,
+    ),
   )
 
   const anchors = computed<EditorAnchor[]>(() => {
@@ -1426,6 +1872,300 @@ interface ElementBox {
     updateElement(path.id, next)
   }
 
+  /** End anchors picked in point editing, shared by the smooth helpers. */
+  const selectedEndAnchors = computed<EditorAnchor[]>(() => {
+    const path = editingPath.value
+    if (!path) return []
+    const ids = selectedAnchorIds.value.length
+      ? selectedAnchorIds.value
+      : selectedAnchorId.value
+        ? [selectedAnchorId.value]
+        : []
+    if (!ids.length) return []
+    return pathAnchors(path.commands).filter(
+      (anchor) =>
+        anchor.kind === 'end' &&
+        anchor.commandIndex !== undefined &&
+        ids.includes(anchor.id),
+    )
+  })
+
+  /**
+   * Neighbourhood of one path vertex, used by the smooth/corner toggle. The
+   * segment coming into the vertex starts at `previous`; the one leaving ends
+   * at `next`. `smooth` means a real tangent handle already exists on either
+   * side (a control point sitting on the vertex does not count).
+   */
+  const pointEditFrame = (
+    commands: PathCommand[],
+    index: number,
+  ): PointEditFrame | null => {
+    const anchor = pathCommandEnd(commands, index)
+    if (!anchor) return null
+    const closed = commands[commands.length - 1]?.type === 'Z'
+    let incomingIndex = index > 0 ? index : closed ? commands.length - 2 : -1
+    if (incomingIndex >= 0) {
+      const end = pathCommandEnd(commands, incomingIndex)
+      if (
+        !end ||
+        !sameNumber(end.x, anchor.x) ||
+        !sameNumber(end.y, anchor.y)
+      ) {
+        incomingIndex = -1
+      }
+    }
+    const outgoing = commands[index + 1]
+    const outgoingIndex =
+      outgoing && outgoing.type !== 'Z' ? index + 1 : -1
+    const previous =
+      incomingIndex > 0 ? pathCommandEnd(commands, incomingIndex - 1) : null
+    const next =
+      outgoingIndex >= 0 ? pathCommandEnd(commands, outgoingIndex) : null
+    const incomingCommand =
+      incomingIndex >= 0 ? commands[incomingIndex] : undefined
+    const outgoingCommand =
+      outgoingIndex >= 0 ? commands[outgoingIndex] : undefined
+    // A handle counts only when it actually bends away from the neighbouring
+    // chord: an L -> C conversion keeps one control point on the straight
+    // chord, which must not read as "smooth".
+    const hasHandle = (
+      command: PathCommand | undefined,
+      offset: number,
+    ): boolean => {
+      if (command?.type !== 'C') return false
+      const hx = (command.params[offset] ?? 0) - anchor.x
+      const hy = (command.params[offset + 1] ?? 0) - anchor.y
+      const handleLength = Math.hypot(hx, hy)
+      if (handleLength < 1e-6) return false
+      const chord =
+        offset === 2
+          ? { x: anchor.x - (previous?.x ?? anchor.x), y: anchor.y - (previous?.y ?? anchor.y) }
+          : { x: (next?.x ?? anchor.x) - anchor.x, y: (next?.y ?? anchor.y) - anchor.y }
+      const chordLength = Math.hypot(chord.x, chord.y)
+      if (chordLength < 1e-6) return false
+      return Math.abs(hx * chord.y - hy * chord.x) / (handleLength * chordLength) > 1e-6
+    }
+    return {
+      index,
+      anchor,
+      previous: previous ?? null,
+      next: next ?? null,
+      incomingIndex,
+      outgoingIndex,
+      smooth: hasHandle(incomingCommand, 2) || hasHandle(outgoingCommand, 0),
+    }
+  }
+
+  /** True when every picked end point already has tangent handles. */
+  const selectedPointsSmooth = computed<boolean>(() => {
+    const path = editingPath.value
+    if (!path) return false
+    const frames = selectedEndAnchors.value
+      .map((anchor) =>
+        pointEditFrame(path.commands, anchor.commandIndex ?? -1),
+      )
+      .filter((frame): frame is PointEditFrame => frame !== null)
+    return frames.length > 0 && frames.every((frame) => frame.smooth)
+  })
+
+  /** True when the picked points mix smooth and corner vertices. */
+  const selectedPointsSmoothMixed = computed<boolean>(() => {
+    const path = editingPath.value
+    if (!path) return false
+    const states = selectedEndAnchors.value
+      .map((anchor) =>
+        pointEditFrame(path.commands, anchor.commandIndex ?? -1),
+      )
+      .filter((frame): frame is PointEditFrame => frame !== null)
+      .map((frame) => frame.smooth)
+    return states.some(Boolean) && states.some((state) => !state)
+  })
+
+  /** Shared coordinate of the picked points; both undefined for a mixed set. */
+  const selectedPointsSmoothPosition = computed<{ x?: number; y?: number }>(
+    () => {
+      const path = editingPath.value
+      if (!path) return {}
+      const points = selectedEndAnchors.value
+        .map((anchor) =>
+          pointEditFrame(path.commands, anchor.commandIndex ?? -1),
+        )
+        .filter((frame): frame is PointEditFrame => frame !== null)
+        .map((frame) => frame.anchor)
+      if (!points.length) return {}
+      const common = (values: number[]): number | undefined =>
+        values.every((value) => sameNumber(value, values[0] ?? 0))
+          ? values[0]
+          : undefined
+      return {
+        x: common(points.map((point) => point.x)),
+        y: common(points.map((point) => point.y)),
+      }
+    },
+  )
+
+  /**
+   * Toggles the picked end points between smooth and corner. Vertices that
+   * already carry tangent handles lose them; corners gain mirrored handles
+   * derived from the neighbouring points' direction (reach = one third of the
+   * shorter neighbouring segment). One undo step per call.
+   *
+   * Corner radii: a vertex that becomes smooth can no longer be rounded, so its
+   * `cornerRadii` key is dropped; turning it back into a corner leaves it
+   * sharp. Vertices joined by the implicit Z closing edge cannot take handles
+   * and are left untouched.
+   */
+  const togglePointsSmooth = (): void => {
+    const path = editingPath.value
+    if (!path || !selectedEndAnchors.value.length) return
+    const frames = selectedEndAnchors.value
+      .map((anchor) =>
+        pointEditFrame(path.commands, anchor.commandIndex ?? -1),
+      )
+      .filter((frame): frame is PointEditFrame => frame !== null)
+    if (!frames.length) return
+    const next = clone(path)
+    let changed = false
+    const dropRadius = (index: number): void => {
+      if (!next.cornerRadii) return
+      const key = String(index)
+      if (!(key in next.cornerRadii)) return
+      delete next.cornerRadii[key]
+      if (!Object.keys(next.cornerRadii).length) delete next.cornerRadii
+    }
+    frames.forEach((frame) => {
+      const { anchor, previous, next: ahead, incomingIndex, outgoingIndex } =
+        frame
+      const incoming =
+        incomingIndex >= 0 ? next.commands[incomingIndex] : undefined
+      const outgoing =
+        outgoingIndex >= 0 ? next.commands[outgoingIndex] : undefined
+      if (frame.smooth) {
+        if (incoming?.type === 'C') {
+          setPathHandle(
+            next.commands,
+            incomingIndex,
+            'c2',
+            anchor.x,
+            anchor.y,
+            false,
+          )
+          changed = true
+        }
+        if (outgoing?.type === 'C') {
+          setPathHandle(
+            next.commands,
+            outgoingIndex,
+            'c1',
+            anchor.x,
+            anchor.y,
+            false,
+          )
+          changed = true
+        }
+        return
+      }
+      if (!ahead || outgoingIndex < 0 || !outgoing) return
+      const closed = next.commands[next.commands.length - 1]?.type === 'Z'
+      const closingStart =
+        frame.index === 0 && closed
+          ? pathCommandEnd(next.commands, next.commands.length - 2)
+          : null
+      const before = previous ?? closingStart
+      if (!before) return
+      if (incomingIndex >= 0) {
+        if (!incoming) return
+        if (incoming.type !== 'L' && incoming.type !== 'C') return
+      } else if (!closingStart) {
+        return
+      }
+      if (outgoing.type !== 'L' && outgoing.type !== 'C') return
+      const dx = ahead.x - before.x
+      const dy = ahead.y - before.y
+      const length = Math.hypot(dx, dy)
+      if (length < 1e-6) return
+      const reach =
+        Math.min(
+          Math.hypot(anchor.x - before.x, anchor.y - before.y),
+          Math.hypot(ahead.x - anchor.x, ahead.y - anchor.y),
+        ) / 3
+      if (reach < 1e-4) return
+      const handleIn = {
+        x: roundThousand(anchor.x - (dx / length) * reach),
+        y: roundThousand(anchor.y - (dy / length) * reach),
+      }
+      const handleOut = {
+        x: roundThousand(anchor.x + (dx / length) * reach),
+        y: roundThousand(anchor.y + (dy / length) * reach),
+      }
+      if (incomingIndex < 0 && closingStart) {
+        // The start of a closed path is joined by the implicit closing line.
+        // Replace it with a cubic so the vertex can carry a tangent handle.
+        const closing = next.commands.pop()
+        next.commands.push({
+          type: 'C',
+          params: [
+            closingStart.x + (anchor.x - closingStart.x) / 3,
+            closingStart.y + (anchor.y - closingStart.y) / 3,
+            handleIn.x,
+            handleIn.y,
+            anchor.x,
+            anchor.y,
+          ],
+        })
+        if (closing) next.commands.push(closing)
+      } else if (incoming?.type === 'L') {
+        next.commands[incomingIndex] = {
+          type: 'C',
+          params: [
+            before.x + (anchor.x - before.x) / 3,
+            before.y + (anchor.y - before.y) / 3,
+            handleIn.x,
+            handleIn.y,
+            anchor.x,
+            anchor.y,
+          ],
+        }
+      } else {
+        setPathHandle(
+          next.commands,
+          incomingIndex,
+          'c2',
+          handleIn.x,
+          handleIn.y,
+          false,
+        )
+      }
+      if (outgoing.type === 'L') {
+        next.commands[outgoingIndex] = {
+          type: 'C',
+          params: [
+            handleOut.x,
+            handleOut.y,
+            ahead.x - (ahead.x - anchor.x) / 3,
+            ahead.y - (ahead.y - anchor.y) / 3,
+            ahead.x,
+            ahead.y,
+          ],
+        }
+      } else {
+        setPathHandle(
+          next.commands,
+          outgoingIndex,
+          'c1',
+          handleOut.x,
+          handleOut.y,
+          false,
+        )
+      }
+      dropRadius(frame.index)
+      changed = true
+    })
+    if (!changed) return
+    snapshot()
+    updateElement(path.id, next)
+  }
+
   return {
     CANVAS,
     elements,
@@ -1468,11 +2208,22 @@ interface ElementBox {
     applyResizeSelection,
     boundsOf,
     setElementSize,
+    setSelectionBox,
+    alignSelection,
+    distributeSelection,
+    raiseSelection,
+    lowerSelection,
+    bringSelectionToFront,
+    sendSelectionToBack,
+    rotateSelection,
+    flipSelection,
     svgCode,
     codeD,
     canUndo,
     canRedo,
     snapshot,
+    beginHistoryHold,
+    endHistoryHold,
     undo,
     redo,
     load,
@@ -1483,6 +2234,8 @@ interface ElementBox {
     selectAnchors,
     setTool,
     updateElement,
+    setElementHidden,
+    setElementLocked,
     duplicateSelected,
     removeSelected,
     clearAll,
@@ -1496,6 +2249,7 @@ interface ElementBox {
     penCancel,
     insertPoint,
     deleteAnchor,
+    deleteSelectedPoints,
     setCornerRadius,
     setCornerRadiusAt,
     setCornerFieldsVisible,
@@ -1517,6 +2271,10 @@ interface ElementBox {
     applyPointsResize,
     selectedPointPosition,
     setSelectedPointsPosition,
+    selectedPointsSmooth,
+    selectedPointsSmoothMixed,
+    selectedPointsSmoothPosition,
+    togglePointsSmooth,
     enterVectorEdit,
     exitVectorEdit,
     setVertexPosition,

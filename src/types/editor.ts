@@ -14,6 +14,10 @@ export interface PathElement {
   id: string
   kind: 'path'
   commands: PathCommand[]
+  /** Hidden elements stay editable but are left out of the saved icon. */
+  hidden?: boolean
+  /** Locked elements ignore canvas drags and resize handles. */
+  locked?: boolean
   /**
    * Original `d` kept when the parser cannot model the path. It is rendered
    * verbatim so unsupported SVG syntax is visible instead of silently lost.
@@ -35,6 +39,10 @@ export interface CircleElement {
   cx: number
   cy: number
   r: number
+  /** Hidden elements stay editable but are left out of the saved icon. */
+  hidden?: boolean
+  /** Locked elements ignore canvas drags and resize handles. */
+  locked?: boolean
 }
 
 /** Corner radii in visual order: top-left, top-right, bottom-right, bottom-left. */
@@ -49,6 +57,10 @@ export interface RectElement {
   height: number
   /** Each corner can round independently; equal values behave like a plain rounded rect. */
   radii: RectRadii
+  /** Hidden elements stay editable but are left out of the saved icon. */
+  hidden?: boolean
+  /** Locked elements ignore canvas drags and resize handles. */
+  locked?: boolean
 }
 
 export interface LineElement {
@@ -58,6 +70,10 @@ export interface LineElement {
   y1: number
   x2: number
   y2: number
+  /** Hidden elements stay editable but are left out of the saved icon. */
+  hidden?: boolean
+  /** Locked elements ignore canvas drags and resize handles. */
+  locked?: boolean
 }
 
 export type EditorElement =

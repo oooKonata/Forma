@@ -201,61 +201,64 @@ export function nodesToElements(nodes: IconNode): EditorElement[] {
 
 /** The inverse seam: editor geometry back to the catalogue's icon nodes. */
 export function elementsToNodes(elements: EditorElement[]): IconNode {
-  return elements.map((element) => {
-    switch (element.kind) {
-      case 'path': {
-        if (element.rawD && !element.commands.length) {
-          const attrs: Record<string, string> = { d: element.rawD }
+  return elements
+    // Hidden elements are working state only; they are not part of the icon.
+    .filter((element) => !element.hidden)
+    .map((element) => {
+      switch (element.kind) {
+        case 'path': {
+          if (element.rawD && !element.commands.length) {
+            const attrs: Record<string, string> = { d: element.rawD }
+            if (element.fillRule === 'evenodd') attrs['fill-rule'] = 'evenodd'
+            return ['path', attrs] as IconNode[number]
+          }
+          const attrs: Record<string, string> = {
+            d: commandsToD(applyCornerRadii(element.commands, element.cornerRadii)),
+          }
           if (element.fillRule === 'evenodd') attrs['fill-rule'] = 'evenodd'
           return ['path', attrs] as IconNode[number]
         }
-        const attrs: Record<string, string> = {
-          d: commandsToD(applyCornerRadii(element.commands, element.cornerRadii)),
-        }
-        if (element.fillRule === 'evenodd') attrs['fill-rule'] = 'evenodd'
-        return ['path', attrs] as IconNode[number]
-      }
-      case 'circle':
-        return [
-          'circle',
-          {
-            cx: num(element.cx),
-            cy: num(element.cy),
-            r: num(element.r),
-          },
-        ] as IconNode[number]
-      case 'rect': {
-        const radii = rectRadii(element)
-        if (rectHasUniformRadii(element)) {
-          const attrs: Record<string, string> = {
-            x: num(element.x),
-            y: num(element.y),
-            width: num(element.width),
-            height: num(element.height),
+        case 'circle':
+          return [
+            'circle',
+            {
+              cx: num(element.cx),
+              cy: num(element.cy),
+              r: num(element.r),
+            },
+          ] as IconNode[number]
+        case 'rect': {
+          const radii = rectRadii(element)
+          if (rectHasUniformRadii(element)) {
+            const attrs: Record<string, string> = {
+              x: num(element.x),
+              y: num(element.y),
+              width: num(element.width),
+              height: num(element.height),
+            }
+            if (radii[0] > 0) attrs.rx = num(radii[0])
+            return ['rect', attrs] as IconNode[number]
           }
-          if (radii[0] > 0) attrs.rx = num(radii[0])
-          return ['rect', attrs] as IconNode[number]
+          return [
+            'path',
+            {
+              d: commandsToD(rectToCommands(element)),
+              ...rectDataAttributes(element),
+            },
+          ] as IconNode[number]
         }
-        return [
-          'path',
-          {
-            d: commandsToD(rectToCommands(element)),
-            ...rectDataAttributes(element),
-          },
-        ] as IconNode[number]
+        case 'line':
+          return [
+            'line',
+            {
+              x1: num(element.x1),
+              y1: num(element.y1),
+              x2: num(element.x2),
+              y2: num(element.y2),
+            },
+          ] as IconNode[number]
+        default:
+          return ['path', { d: '' }] as IconNode[number]
       }
-      case 'line':
-        return [
-          'line',
-          {
-            x1: num(element.x1),
-            y1: num(element.y1),
-            x2: num(element.x2),
-            y2: num(element.y2),
-          },
-        ] as IconNode[number]
-      default:
-        return ['path', { d: '' }] as IconNode[number]
-    }
   })
 }

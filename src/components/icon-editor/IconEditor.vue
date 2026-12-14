@@ -7,6 +7,8 @@ import ColorPicker from '@/components/ColorPicker.vue'
 import OverlayScrollbar from '@/components/OverlayScrollbar.vue'
 import EditCanvas from '@/components/edit/EditCanvas.vue'
 import EditToolbar from '@/components/edit/EditToolbar.vue'
+import ElementList from '@/components/icon-editor/ElementList.vue'
+import IconSizePreview from '@/components/icon-editor/IconSizePreview.vue'
 import UiIcon from '@/components/UiIcon.vue'
 import {
   STROKE_MAX,
@@ -44,6 +46,8 @@ const props = withDefaults(
     ignoreName?: string | null
     saveLabel?: string
     cancelLabel?: string
+    /** Save failure reported by the host page (duplicate / read-only / empty). */
+    saveError?: string
   }>(),
   {
     initialCategoryId: null,
@@ -52,6 +56,7 @@ const props = withDefaults(
     ignoreName: null,
     saveLabel: 'Save',
     cancelLabel: 'Cancel',
+    saveError: '',
   },
 )
 
@@ -66,13 +71,14 @@ const emit = defineEmits<{
     },
   ]
   cancel: []
+  'update:dirty': [dirty: boolean]
 }>()
 
 const library = useLibraryStore()
 const settings = useSettingsStore()
 const editor = useEditStore()
 const { customCategories, libraries, customLibraries } = storeToRefs(library)
-const { color, paint, strokeWidth, selected, elementBounds } =
+const { color, paint, strokeWidth, selected, selectedIds, elements } =
   storeToRefs(editor)
 const {
   cornerRadius,
@@ -87,8 +93,11 @@ const { vectorEditId, vertexPosition } = storeToRefs(editor)
 const editingVector = computed(() => vectorEditId.value !== null)
 
 /** The inspector always lists Color/Layout/Corner/Stroke; availability is CSS only. */
-const hasSelection = computed(() => selected.value !== null)
-const selectionIsRect = computed(() => selected.value?.kind === 'rect')
+const hasSelection = computed(() => selectedIds.value.length > 0)
+const isMultiSelection = computed(() => selectedIds.value.length > 1)
+const selectionIsRect = computed(
+  () => !isMultiSelection.value && selected.value?.kind === 'rect',
+)
 /**
  * Corner radius is shared by both modes: a rect's four corners in normal mode,
  * or every picked corner while editing points.
@@ -140,6 +149,86 @@ const commitNumber = (
   nextTick(() => {
     if (document.activeElement === input) input.value = raw
   })
+}
+
+/**
+ * A numeric field's focus session is one undo step: every live commit while the
+ * field is focused folds into the hold, which closes on blur.
+ */
+let numberEditSnapshot = ''
+
+const beginNumberEdit = (event: Event): void => {
+  selectAllText(event)
+  numberEditSnapshot = JSON.stringify(editor.elements)
+  editor.beginHistoryHold()
+}
+
+const endNumberEdit = (event: Event, revert: () => string): void => {
+  ;(event.target as HTMLInputElement).value = revert()
+  editor.endHistoryHold()
+}
+
+const clampValue = (value: number, min?: number, max?: number): number => {
+  let next = value
+  if (min !== undefined) next = Math.max(min, next)
+  if (max !== undefined) next = Math.min(max, next)
+  return Math.round(next * 1000) / 1000
+}
+
+type NumberFieldOptions = {
+  /** Semantic arrow step for this field (0.5 position/size, 1 radius, .25 stroke). */
+  step: number
+  min?: number
+  max?: number
+  revert: () => string
+  apply: (value: number) => void
+}
+
+/** Enter commits and blurs; Escape reverts; arrows step the field's own unit. */
+const onNumberFieldKeydown = (
+  event: KeyboardEvent,
+  options: NumberFieldOptions,
+): void => {
+  const input = event.target as HTMLInputElement
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    const value = Number(input.value)
+    if (input.value.trim() !== '' && Number.isFinite(value)) {
+      options.apply(clampValue(value, options.min, options.max))
+    }
+    input.blur()
+    return
+  }
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    const changed = numberEditSnapshot !== JSON.stringify(editor.elements)
+    // Closing the hold first turns this session's live commits into one step,
+    // then undo restores the value the field had on focus.
+    editor.endHistoryHold()
+    if (changed) editor.undo()
+    input.value = options.revert()
+    input.blur()
+    return
+  }
+  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+  if (event.metaKey || event.ctrlKey) return
+  event.preventDefault()
+
+  const typed = Number.parseFloat(input.value)
+  const fallback = Number(options.revert())
+  const base = Number.isFinite(typed) ? typed : fallback
+  if (!Number.isFinite(base)) return
+
+  const step = event.altKey
+    ? Math.min(0.1, options.step)
+    : event.shiftKey
+      ? options.step * 2
+      : options.step
+  const delta = event.key === 'ArrowUp' ? step : -step
+  const next = clampValue(base + delta, options.min, options.max)
+  options.apply(next)
+  input.value = String(Number(next.toFixed(2)))
+  nextTick(() => input.select())
 }
 
 const name = ref(props.initialName)
@@ -195,27 +284,54 @@ const commitHex = () => {
   hexDraft.value = color.value.toUpperCase()
 }
 
+/**
+ * Multi-selection size reads from the union box. When the selected objects have
+ * different individual sizes the field shows an em dash instead of lying about
+ * one of them; a typed value still applies to the whole box.
+ */
+const sizeMixed = (axis: 'width' | 'height'): boolean => {
+  if (!isMultiSelection.value) return false
+  const sizes = selectedIds.value
+    .map((id) => {
+      const element = elements.value.find((item) => item.id === id)
+      return element ? editor.boundsOf(element)?.[axis] : undefined
+    })
+    .filter((value): value is number => value !== undefined)
+  if (sizes.length < 2) return false
+  const first = sizes[0]
+  return sizes.some((value) => Math.abs(value - first) > 0.01)
+}
+
 const sizeValue = (axis: 'width' | 'height'): string => {
-  const bounds = elementBounds.value
+  const bounds = editor.selectionBounds
   return bounds ? String(Number(bounds[axis].toFixed(2))) : ''
 }
 
-/** Empty value + "0" placeholder when nothing is selected. */
+/** Empty value plus a placeholder when nothing is selected or sizes differ. */
 const sizeFieldValue = (axis: 'width' | 'height'): string =>
-  hasSelection.value ? sizeValue(axis) : ''
+  hasSelection.value && !sizeMixed(axis) ? sizeValue(axis) : ''
+
+const sizePlaceholder = (axis: 'width' | 'height'): string | undefined => {
+  if (!hasSelection.value) return '0'
+  return sizeMixed(axis) ? '—' : undefined
+}
 
 /** Linked mode keeps the selection's aspect ratio while one side is typed. */
 const applySize = (axis: 'width' | 'height', value: number): void => {
-  const bounds = editor.elementBounds
+  const bounds = editor.selectionBounds
   if (!bounds) return
+  const next = Math.max(0.5, value)
   if (!sizeLinked.value) {
-    if (axis === 'width') editor.setElementSize(value, bounds.height)
-    else editor.setElementSize(bounds.width, value)
+    if (axis === 'width') editor.setSelectionBox({ width: next })
+    else editor.setSelectionBox({ height: next })
     return
   }
   const ratio = bounds.height > 0 ? bounds.width / bounds.height : 1
-  if (axis === 'width') editor.setElementSize(value, value / ratio)
-  else editor.setElementSize(value * ratio, value)
+  if (axis === 'width') {
+    editor.setSelectionBox({ width: next, height: next / ratio })
+  } else {
+    editor.setSelectionBox({ width: next * ratio, height: next })
+  }
 }
 
 const toggleSizeLink = (): void => {
@@ -223,12 +339,19 @@ const toggleSizeLink = (): void => {
 }
 
 const setSizeField = (axis: 'width' | 'height', event: Event): void => {
-  if (!hasSelection.value || !elementBounds.value) return
+  if (!hasSelection.value || !editor.selectionBounds) return
   commitNumber(event, (value) => applySize(axis, value))
 }
 
-const resetSizeField = (axis: 'width' | 'height', event: Event): void => {
-  ;(event.target as HTMLInputElement).value = sizeFieldValue(axis)
+const onSizeKeydown = (axis: 'width' | 'height', event: KeyboardEvent): void => {
+  const bounds = editor.selectionBounds
+  if (!bounds) return
+  onNumberFieldKeydown(event, {
+    step: 0.5,
+    min: 0.5,
+    revert: () => sizeFieldValue(axis),
+    apply: (value) => applySize(axis, value),
+  })
 }
 
 const strokeFieldValue = (): string => {
@@ -243,8 +366,17 @@ const setStrokeFromField = (event: Event): void => {
   })
 }
 
-const resetStrokeField = (event: Event): void => {
-  ;(event.target as HTMLInputElement).value = strokeFieldValue()
+const onStrokeKeydown = (event: KeyboardEvent): void => {
+  if (!canEditStroke.value) return
+  onNumberFieldKeydown(event, {
+    step: STROKE_STEP,
+    min: STROKE_MIN,
+    max: STROKE_MAX,
+    revert: strokeFieldValue,
+    apply: (value) => {
+      editor.strokeWidth = clampStroke(value)
+    },
+  })
 }
 
 /** Linked mode edits every corner at once; the four fields edit them apart. */
@@ -267,8 +399,12 @@ const radiusFieldValue = (): string => {
 }
 
 const applyRadius = (value: number): void => {
-  if (editingVector.value) editor.setSelectedPointsRadius(value)
-  else editor.setCornerRadius(value)
+  const limit = editingVector.value
+    ? editor.selectedPointsRadiusLimit
+    : cornerLimit.value
+  const next = clampValue(value, 0, Math.min(10, limit))
+  if (editingVector.value) editor.setSelectedPointsRadius(next)
+  else editor.setCornerRadius(next)
 }
 
 const setRadiusFromField = (event: Event): void => {
@@ -276,8 +412,15 @@ const setRadiusFromField = (event: Event): void => {
   commitNumber(event, applyRadius)
 }
 
-const resetRadiusField = (event: Event): void => {
-  ;(event.target as HTMLInputElement).value = radiusFieldValue()
+const onRadiusKeydown = (event: KeyboardEvent): void => {
+  if (!canEditRadius.value) return
+  onNumberFieldKeydown(event, {
+    step: 1,
+    min: 0,
+    max: Math.min(10, cornerLimit.value),
+    revert: radiusFieldValue,
+    apply: applyRadius,
+  })
 }
 
 /** The four corner fields, in the same order they read on the panel. */
@@ -293,45 +436,45 @@ const cornerValue = (index: number): string =>
 
 const setCornerFromField = (index: number, event: Event) => {
   if (!canEditRadius.value) return
-  commitNumber(event, (value) => editor.setCornerRadiusAt(index, value))
+  commitNumber(event, (value) =>
+    editor.setCornerRadiusAt(index, clampValue(value, 0, Math.min(10, cornerLimit.value))),
+  )
 }
 
-/** Empty or half-typed values fall back to what the store actually holds. */
-const resetCornerField = (index: number, event: Event) => {
-  ;(event.target as HTMLInputElement).value = cornerValue(index)
+const onCornerKeydown = (index: number, event: KeyboardEvent): void => {
+  if (!canEditRadius.value) return
+  onNumberFieldKeydown(event, {
+    step: 1,
+    min: 0,
+    max: Math.min(10, cornerLimit.value),
+    revert: () => cornerValue(index),
+    apply: (value) =>
+      editor.setCornerRadiusAt(index, clampValue(value, 0, Math.min(10, cornerLimit.value))),
+  })
 }
 
-/** Normal mode: top-left position of the selection (or the object itself). */
+/** Normal mode: the selection bounds' top-left (the whole box moves together). */
 const positionValue = (axis: 'x' | 'y'): string => {
-  const value = editor.selectionPosition[axis]
-  return value === undefined ? '' : String(Number(value.toFixed(1)))
+  const bounds = editor.selectionBounds
+  return bounds ? String(Number(bounds[axis].toFixed(1))) : ''
 }
 
-/** "0" without a selection, "Mixed" when the selected objects differ. */
-const positionPlaceholder = (axis: 'x' | 'y'): string | undefined => {
-  if (!hasSelection.value) return '0'
-  return editor.selectionPosition[axis] === undefined ? 'Mixed' : undefined
-}
+/** "0" without a selection; a painted field never reads blank while selected. */
+const positionPlaceholder = (_axis: 'x' | 'y'): string | undefined =>
+  hasSelection.value ? undefined : '0'
 
 const setPositionFromField = (axis: 'x' | 'y', event: Event): void => {
   if (!hasSelection.value) return
-  commitNumber(event, (value) => editor.setSelectionPosition(axis, value))
+  commitNumber(event, (value) => editor.setSelectionBox({ [axis]: value }))
 }
 
-const resetPositionField = (axis: 'x' | 'y', event: Event): void => {
-  ;(event.target as HTMLInputElement).value = positionValue(axis)
-}
-
-const nudgePosition = (axis: 'x' | 'y', event: KeyboardEvent): void => {
+const onPositionKeydown = (axis: 'x' | 'y', event: KeyboardEvent): void => {
   if (!hasSelection.value) return
-  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
-  if (event.metaKey || event.ctrlKey) return
-  event.preventDefault()
-  const step = event.altKey ? 0.1 : event.shiftKey ? 1 : 0.5
-  const delta = event.key === 'ArrowUp' ? step : -step
-  // The store moves the whole selection, matching the canvas arrows.
-  editor.nudge(axis === 'x' ? delta : 0, axis === 'y' ? delta : 0)
-  ;(event.target as HTMLInputElement).value = positionValue(axis)
+  onNumberFieldKeydown(event, {
+    step: 0.5,
+    revert: () => positionValue(axis),
+    apply: (value) => editor.setSelectionBox({ [axis]: value }),
+  })
 }
 
 /** Point editing: the picked vertex's absolute position and corner radius. */
@@ -342,10 +485,10 @@ const vertexPoint = (axis: 'x' | 'y'): string => {
   return value === undefined ? '' : String(Number(value.toFixed(2)))
 }
 
-/** "Mixed" while the picked points differ; never a sentence in the disabled field. */
+/** "—" while the picked points differ; never a sentence in the disabled field. */
 const vertexPointPlaceholder = (axis: 'x' | 'y'): string | undefined => {
   if (!editor.selectedPoints.length) return undefined
-  return editor.selectedPointPosition[axis] === undefined ? 'Mixed' : undefined
+  return editor.selectedPointPosition[axis] === undefined ? '—' : undefined
 }
 
 const setVertexPoint = (axis: 'x' | 'y', event: Event): void => {
@@ -353,85 +496,31 @@ const setVertexPoint = (axis: 'x' | 'y', event: Event): void => {
   commitNumber(event, (value) => editor.setSelectedPointsPosition(axis, value))
 }
 
-const resetVertexPoint = (axis: 'x' | 'y', event: Event): void => {
-  ;(event.target as HTMLInputElement).value = vertexPoint(axis)
+const onVertexKeydown = (axis: 'x' | 'y', event: KeyboardEvent): void => {
+  if (!editor.selectedPoints.length) return
+  onNumberFieldKeydown(event, {
+    step: 0.5,
+    revert: () => vertexPoint(axis),
+    apply: (value) => editor.setSelectedPointsPosition(axis, value),
+  })
+}
+
+/** One labelled toggle: the current mode is the button's own label. */
+const pointsSmoothLabel = computed(() => {
+  if (editor.selectedPointsSmoothMixed) return 'Mixed'
+  return editor.selectedPointsSmooth ? 'Smooth' : 'Corner'
+})
+
+const togglePointsSmooth = (): void => {
+  editor.togglePointsSmooth()
+}
+
+const removePoints = (): void => {
+  editor.deleteSelectedPoints()
 }
 
 const toggleCorners = () => {
   editor.setCornerFieldsVisible(!cornerFieldsVisible.value)
-}
-
-/**
- * Arrow keys step numeric fields like Figma: 0.5 by default, 1 with Shift and
- * a finer 0.1 with Alt/Option. Color is deliberately left alone.
- */
-const nudgeNumber = (
-  event: KeyboardEvent,
-  fallback: () => number,
-  apply: (value: number) => void,
-): void => {
-  const input = event.target as HTMLInputElement | null
-  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
-  if (!input || (input.type !== 'text' && input.type !== 'number')) return
-  if (event.metaKey || event.ctrlKey) return
-  event.preventDefault()
-  const typed = Number.parseFloat(input.value)
-  const base = Number.isFinite(typed) ? typed : fallback()
-  if (!Number.isFinite(base)) return
-  const step = event.altKey ? 0.1 : event.shiftKey ? 1 : 0.5
-  const direction = event.key === 'ArrowUp' ? 1 : -1
-  apply(Math.round((base + direction * step) * 100) / 100)
-  nextTick(() => input.select())
-}
-
-const nudgeSize = (axis: 'width' | 'height', event: KeyboardEvent): void => {
-  const bounds = editor.elementBounds
-  if (!bounds) return
-  nudgeNumber(
-    event,
-    () => bounds[axis],
-    (value) => applySize(axis, value),
-  )
-}
-
-const nudgeRadius = (event: KeyboardEvent): void => {
-  if (!canEditRadius.value) return
-  nudgeNumber(event, () => {
-    if (editingVector.value) return editor.selectedPointsRadius ?? 0
-    return cornerRadius.value ?? 0
-  }, applyRadius)
-}
-
-const nudgeCorner = (index: number, event: KeyboardEvent): void => {
-  nudgeNumber(
-    event,
-    () => cornerRadii.value[index] ?? 0,
-    (value) => editor.setCornerRadiusAt(index, value),
-  )
-}
-
-const nudgeStroke = (event: KeyboardEvent): void => {
-  nudgeNumber(
-    event,
-    () => strokeWidth.value,
-    (value) => {
-      editor.strokeWidth = Math.min(
-        STROKE_MAX,
-        Math.max(STROKE_MIN, Math.round(value * 100) / 100),
-      )
-    },
-  )
-}
-
-const nudgeVertexPoint = (axis: 'x' | 'y', event: KeyboardEvent): void => {
-  if (!editor.selectedPoints.length) return
-  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
-  if (event.metaKey || event.ctrlKey) return
-  event.preventDefault()
-  const step = event.altKey ? 0.1 : event.shiftKey ? 1 : 0.5
-  const delta = event.key === 'ArrowUp' ? step : -step
-  editor.nudge(axis === 'x' ? delta : 0, axis === 'y' ? delta : 0)
-  ;(event.target as HTMLInputElement).value = vertexPoint(axis)
 }
 
 const destinationOptions = computed(() => {
@@ -470,6 +559,161 @@ const categoryOptions = computed(() => [
 /** The canvas follows the live document. */
 const nodes = computed(() => elementsToNodes(editor.elements))
 
+type EditorWarning = { code: string; message: string }
+
+const GRID_STEP = 0.5
+const BOX_SIZE = 24
+const BOX_EPSILON = 0.05
+
+const onGrid = (value: number): boolean =>
+  Math.abs(value / GRID_STEP - Math.round(value / GRID_STEP)) < 1e-6
+
+const offGridPoints = (): number[] => {
+  const points: number[] = []
+  for (const element of elements.value) {
+    if (element.hidden) continue
+    if (element.kind === 'line') {
+      points.push(element.x1, element.y1, element.x2, element.y2)
+    } else if (element.kind === 'rect') {
+      points.push(
+        element.x,
+        element.y,
+        element.x + element.width,
+        element.y + element.height,
+      )
+    } else if (element.kind === 'circle') {
+      points.push(
+        element.cx - element.r,
+        element.cy - element.r,
+        element.cx + element.r,
+        element.cy + element.r,
+      )
+    } else {
+      for (const command of element.commands) {
+        points.push(...command.params.slice(-2))
+      }
+    }
+  }
+  return points
+}
+
+/** Consistency checks for the artwork itself, on top of the importer's notes. */
+const geometryWarnings = computed<EditorWarning[]>(() => {
+  const list: EditorWarning[] = []
+
+  if (
+    paint.value === 'stroke' &&
+    Math.abs(strokeWidth.value - 2) > 0.001
+  ) {
+    list.push({
+      code: 'stroke-not-2',
+      message: `Stroke is not 2 (currently ${Number(strokeWidth.value.toFixed(2))}).`,
+    })
+  }
+
+  const outside = elements.value.some((element) => {
+    if (element.hidden) return false
+    const bounds = editor.boundsOf(element)
+    if (!bounds) return false
+    return (
+      bounds.x < -BOX_EPSILON ||
+      bounds.y < -BOX_EPSILON ||
+      bounds.x + bounds.width > BOX_SIZE + BOX_EPSILON ||
+      bounds.y + bounds.height > BOX_SIZE + BOX_EPSILON
+    )
+  })
+  if (outside) {
+    list.push({
+      code: 'outside-box',
+      message: 'Geometry outside the 24×24 box.',
+    })
+  }
+
+  if (offGridPoints().some((value) => !onGrid(value))) {
+    list.push({
+      code: 'off-grid',
+      message: 'Points off the 0.5 grid.',
+    })
+  }
+
+  return list
+})
+
+const allWarnings = computed<EditorWarning[]>(() => [
+  ...props.warnings,
+  ...geometryWarnings.value,
+])
+
+/**
+ * Dirty compares the live document against the state the editor opened with,
+ * so save/navigation can ask before discarding work. The baseline is recaptured
+ * after a successful save (markClean) instead of remounting the page.
+ */
+type DirtyBaseline = {
+  signature: string
+  name: string
+  libraryId: LibraryId
+  categoryId: CustomCategoryId | null
+}
+
+const nodesSignature = (): string => JSON.stringify(nodes.value)
+const dirtyBaseline = ref<DirtyBaseline | null>(null)
+
+/**
+ * Panel buttons (element rows, point tools, save actions) would otherwise keep
+ * the focus, and the canvas only handles its shortcuts while it owns the
+ * keyboard. Pointer activation hands the keyboard back; Enter/Space on a
+ * focused button keeps its focus for assistive tech.
+ */
+const returnKeyboardToCanvas = (event: Event): void => {
+  const button = (event.target as HTMLElement | null)?.closest('button')
+  if (button && !(button as HTMLButtonElement).disabled) button.blur()
+}
+
+const dirty = computed(() => {
+  const baseline = dirtyBaseline.value
+  if (!baseline) return false
+  return (
+    name.value.trim() !== baseline.name ||
+    libraryId.value !== baseline.libraryId ||
+    (categoryId.value ?? null) !== baseline.categoryId ||
+    nodesSignature() !== baseline.signature
+  )
+})
+
+const recaptureBaseline = (): void => {
+  dirtyBaseline.value = {
+    signature: nodesSignature(),
+    name: name.value.trim(),
+    libraryId: libraryId.value,
+    categoryId: categoryId.value ?? null,
+  }
+}
+
+const markClean = (): void => {
+  recaptureBaseline()
+  editor.captureBaseline()
+}
+
+defineExpose({ markClean })
+
+watch(dirty, (value) => emit('update:dirty', value), { immediate: true })
+
+const onBeforeUnload = (event: BeforeUnloadEvent): void => {
+  if (!dirty.value) return
+  event.preventDefault()
+  event.returnValue = ''
+}
+
+watch(
+  dirty,
+  (value) => {
+    if (value) window.addEventListener('beforeunload', onBeforeUnload)
+    else window.removeEventListener('beforeunload', onBeforeUnload)
+  },
+  { immediate: true },
+)
+
 const nameTaken = computed(() => {
   const trimmed = name.value.trim()
   if (!trimmed) return false
@@ -492,11 +736,9 @@ const nameError = computed(() => {
   return `“${name.value.trim()}” already exists in ${currentLibrary.value?.label ?? 'this library'}.`
 })
 
+/** A valid name is enough to submit: the host reports an empty drawing. */
 const canSave = computed(
-  () =>
-    Boolean(name.value.trim()) &&
-    !nameError.value &&
-    nodes.value.length > 0,
+  () => Boolean(name.value.trim()) && !nameError.value,
 )
 
 const selectLibrary = (value: string) => {
@@ -554,14 +796,6 @@ const onKeydown = (event: KeyboardEvent) => {
   if (target?.matches('input, textarea, select, [contenteditable="true"]')) {
     return
   }
-  if (event.key === 'Escape') {
-    // The canvas consumes Escape while editing points or using another tool.
-    if (event.defaultPrevented || editor.vectorEditId || editor.tool !== 'select') {
-      return
-    }
-    cancel()
-    return
-  }
   if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
     event.preventDefault()
     save()
@@ -598,6 +832,8 @@ onMounted(() => {
   editor.strokeWidth = settings.strokeWidth
   editor.setTool('select')
   editor.captureBaseline()
+  // The page is clean until the user changes name, place or geometry.
+  recaptureBaseline()
 
   nextTick(() => {
     window.addEventListener('keydown', onKeydown)
@@ -606,13 +842,20 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('beforeunload', onBeforeUnload)
 })
 </script>
 
 <template>
-  <section class="icon-editor-page" aria-label="Icon editor">
+  <section
+    class="icon-editor-page"
+    aria-label="Icon editor"
+    @pointerup="returnKeyboardToCanvas"
+  >
     <aside class="editor-column editor-properties" aria-label="Icon style">
       <div ref="propertiesViewport" class="editor-column__scroll scroll-viewport">
+        <ElementList v-if="!editingVector" />
+
         <div v-if="!editingVector" class="field">
           <div class="field-head">
             <span class="field-label">Position</span>
@@ -640,10 +883,10 @@ onBeforeUnmount(() => {
                 :placeholder="positionPlaceholder('x')"
                 title="X-position"
                 aria-label="Position x"
-                @focus="selectAllText"
+                @focus="beginNumberEdit"
                 @input="setPositionFromField('x', $event)"
-                @blur="resetPositionField('x', $event)"
-                @keydown="nudgePosition('x', $event)"
+                @blur="endNumberEdit($event, () => positionValue('x'))"
+                @keydown="onPositionKeydown('x', $event)"
               />
             </label>
             <label class="input-box" :class="{ 'is-disabled': !hasSelection }">
@@ -658,10 +901,10 @@ onBeforeUnmount(() => {
                 :placeholder="positionPlaceholder('y')"
                 title="Y-position"
                 aria-label="Position y"
-                @focus="selectAllText"
+                @focus="beginNumberEdit"
                 @input="setPositionFromField('y', $event)"
-                @blur="resetPositionField('y', $event)"
-                @keydown="nudgePosition('y', $event)"
+                @blur="endNumberEdit($event, () => positionValue('y'))"
+                @keydown="onPositionKeydown('y', $event)"
               />
             </label>
           </div>
@@ -697,10 +940,10 @@ onBeforeUnmount(() => {
                 :placeholder="vertexPointPlaceholder('x')"
                 title="Point X-position"
                 aria-label="Point x"
-                @focus="selectAllText"
+                @focus="beginNumberEdit"
                 @input="setVertexPoint('x', $event)"
-                @blur="resetVertexPoint('x', $event)"
-                @keydown="nudgeVertexPoint('x', $event)"
+                @blur="endNumberEdit($event, () => vertexPoint('x'))"
+                @keydown="onVertexKeydown('x', $event)"
               />
             </label>
             <label
@@ -718,12 +961,40 @@ onBeforeUnmount(() => {
                 :placeholder="vertexPointPlaceholder('y')"
                 title="Point Y-position"
                 aria-label="Point y"
-                @focus="selectAllText"
+                @focus="beginNumberEdit"
                 @input="setVertexPoint('y', $event)"
-                @blur="resetVertexPoint('y', $event)"
-                @keydown="nudgeVertexPoint('y', $event)"
+                @blur="endNumberEdit($event, () => vertexPoint('y'))"
+                @keydown="onVertexKeydown('y', $event)"
               />
             </label>
+          </div>
+
+          <div class="point-actions">
+            <button
+              type="button"
+              class="point-action"
+              :disabled="!editor.selectedPoints.length"
+              :aria-pressed="editor.selectedPointsSmooth"
+              :title="`Toggle point type (${pointsSmoothLabel})`"
+              @click="togglePointsSmooth"
+            >
+              <UiIcon
+                :name="editor.selectedPointsSmooth ? 'Spline' : 'CornerDownRight'"
+                :size="14"
+                :stroke-width="2"
+              />
+              <span>{{ pointsSmoothLabel }}</span>
+            </button>
+            <button
+              type="button"
+              class="point-action"
+              :disabled="!editor.selectedPoints.length"
+              title="Delete selected point"
+              @click="removePoints"
+            >
+              <UiIcon name="Trash" :size="14" :stroke-width="2" />
+              <span>Delete point</span>
+            </button>
           </div>
         </div>
 
@@ -809,13 +1080,13 @@ onBeforeUnmount(() => {
                 step="0.5"
                 :disabled="!hasSelection"
                 :value="sizeFieldValue('width')"
-                placeholder="0"
+                :placeholder="sizePlaceholder('width')"
                 title="Width"
                 aria-label="Width"
-                @focus="selectAllText"
+                @focus="beginNumberEdit"
                 @input="setSizeField('width', $event)"
-                @blur="resetSizeField('width', $event)"
-                @keydown="nudgeSize('width', $event)"
+                @blur="endNumberEdit($event, () => sizeFieldValue('width'))"
+                @keydown="onSizeKeydown('width', $event)"
               />
             </label>
             <label class="input-box" :class="{ 'is-disabled': !hasSelection }">
@@ -828,13 +1099,13 @@ onBeforeUnmount(() => {
                 step="0.5"
                 :disabled="!hasSelection"
                 :value="sizeFieldValue('height')"
-                placeholder="0"
+                :placeholder="sizePlaceholder('height')"
                 title="Height"
                 aria-label="Height"
-                @focus="selectAllText"
+                @focus="beginNumberEdit"
                 @input="setSizeField('height', $event)"
-                @blur="resetSizeField('height', $event)"
-                @keydown="nudgeSize('height', $event)"
+                @blur="endNumberEdit($event, () => sizeFieldValue('height'))"
+                @keydown="onSizeKeydown('height', $event)"
               />
             </label>
             <button
@@ -891,21 +1162,21 @@ onBeforeUnmount(() => {
                   type="text"
                   inputmode="decimal" autocomplete="off"
                   min="0"
-                  :max="cornerLimit"
-                  step="0.5"
+                  :max="10"
+                  step="1"
                   :disabled="!canEditRadius"
                   :placeholder="
-                    canEditRadius && cornerMixed ? 'Mixed' : '0'
+                    canEditRadius && cornerMixed ? '—' : '0'
                   "
                   :value="radiusFieldValue()"
                   title="Corner radius"
                   :aria-label="
                     cornerMixed ? 'Corner radius (mixed)' : 'Corner radius'
                   "
-                  @focus="selectAllText"
+                  @focus="beginNumberEdit"
                   @input="setRadiusFromField"
-                  @blur="resetRadiusField"
-                  @keydown="nudgeRadius"
+                  @blur="endNumberEdit($event, radiusFieldValue)"
+                  @keydown="onRadiusKeydown"
                 />
               </label>
 
@@ -931,15 +1202,17 @@ onBeforeUnmount(() => {
                     type="text"
                     inputmode="decimal" autocomplete="off"
                     min="0"
-                    :max="cornerLimit"
-                    step="0.5"
+                    :max="10"
+                    step="1"
                     :value="cornerValue(corner.index)"
                     :title="`${corner.label} corner`"
                     :aria-label="`${corner.label} corner radius`"
-                    @focus="selectAllText"
+                    @focus="beginNumberEdit"
                     @input="setCornerFromField(corner.index, $event)"
-                    @blur="resetCornerField(corner.index, $event)"
-                    @keydown="nudgeCorner(corner.index, $event)"
+                    @blur="
+                      endNumberEdit($event, () => cornerValue(corner.index))
+                    "
+                    @keydown="onCornerKeydown(corner.index, $event)"
                   />
                 </label>
               </div>
@@ -1003,10 +1276,10 @@ onBeforeUnmount(() => {
               placeholder="0"
               title="Stroke width"
               aria-label="Stroke width"
-              @focus="selectAllText"
+              @focus="beginNumberEdit"
               @input="setStrokeFromField"
-              @blur="resetStrokeField"
-              @keydown="nudgeStroke"
+              @blur="endNumberEdit($event, strokeFieldValue)"
+              @keydown="onStrokeKeydown"
             />
           </label>
         </div>
@@ -1017,7 +1290,7 @@ onBeforeUnmount(() => {
     <section class="editor-stage" aria-label="Canvas">
       <div ref="stageViewport" class="editor-stage__scroll scroll-viewport">
         <div class="stage-stack">
-          <EditCanvas />
+          <EditCanvas @request-close="cancel" />
           <EditToolbar :show-props="false" />
         </div>
       </div>
@@ -1027,8 +1300,27 @@ onBeforeUnmount(() => {
     <aside class="editor-column editor-save" aria-label="Save">
       <form class="save-form" @submit.prevent="save">
         <div ref="formViewport" class="editor-column__scroll scroll-viewport">
-          <ul v-if="warnings.length" class="warnings">
-            <li v-for="warning in warnings" :key="warning.code">
+          <IconSizePreview
+            class="save-preview"
+            :nodes="nodes"
+            :paint="paint"
+            :color="color"
+            :stroke-width="strokeWidth"
+          />
+
+          <p
+            v-if="props.saveError"
+            class="field-error save-error"
+            role="alert"
+          >
+            {{ props.saveError }}
+          </p>
+
+          <ul v-if="allWarnings.length" class="warnings">
+            <li
+              v-for="(warning, index) in allWarnings"
+              :key="`${warning.code}-${index}`"
+            >
               {{ warning.message }}
             </li>
           </ul>
@@ -1410,6 +1702,46 @@ onBeforeUnmount(() => {
 }
 
 /* Layout adds the link toggle beside the two size fields. */
+.point-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/* Point type and deletion share the corner-toggle footprint. */
+.point-action {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper-card);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-small);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.point-action:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--hover-fill);
+}
+
+.point-action:disabled {
+  color: var(--muted);
+  cursor: default;
+  opacity: 0.4;
+}
+
 .size-row.is-layout {
   grid-template-columns: repeat(2, minmax(0, 1fr)) 36px;
 }

@@ -19,6 +19,7 @@ const {
   canUndo,
   canRedo,
   selected,
+  selectedIds,
   elements,
   showGrid,
   snap,
@@ -45,13 +46,55 @@ const EDIT_TOOLS = [
 
 type EditToolKey = (typeof EDIT_TOOLS)[number]['key']
 
-/** Selected point tool. All entries share the same point-editing surface. */
-const activeEditTool = ref<EditToolKey>('move')
+/**
+ * A pointer-pressed toolbar button keeps focus, and the canvas only handles
+ * shortcuts while it owns the keyboard - so clicking Rotate would silently
+ * disable Cmd+Z, Delete and the tool keys until the artboard was clicked again.
+ * Pointer activation hands the keyboard straight back; keyboard activation
+ * (Enter/Space on a focused button) keeps its focus for assistive tech.
+ */
+const returnKeyboardToCanvas = (event: Event): void => {
+  const button = (event.target as HTMLElement | null)?.closest('button')
+  if (button && !(button as HTMLButtonElement).disabled) button.blur()
+}
 
+/** Only Move ships; the other point tools are visible placeholders. */
 const chooseEditTool = (key: EditToolKey): void => {
-  activeEditTool.value = key
   if (key === 'move') store.selectAnchor(null)
 }
+
+/** The point tools beyond Move are placeholders; the canvas only ships Move. */
+const isPlannedTool = (key: EditToolKey): boolean => key !== 'move'
+
+/** Object transforms and layer order: counts drive the disabled states. */
+const selectionCount = computed(() => selectedIds.value.length)
+const canTransform = computed(() => selectionCount.value > 0)
+const canAlign = computed(() => selectionCount.value >= 2)
+const canDistribute = computed(() => selectionCount.value >= 3)
+
+const rotate = (degrees: number): void => store.rotateSelection(degrees)
+const flip = (axis: 'horizontal' | 'vertical'): void => store.flipSelection(axis)
+
+const align = (
+  mode: 'left' | 'center-x' | 'right' | 'top' | 'center-y' | 'bottom',
+): void => store.alignSelection(mode)
+
+const distribute = (axis: 'x' | 'y'): void =>
+  store.distributeSelection(axis)
+
+const ALIGN_ACTIONS = [
+  { mode: 'left', label: 'Align left', icon: 'AlignStartVertical' },
+  { mode: 'center-x', label: 'Align horizontal centers', icon: 'AlignCenterVertical' },
+  { mode: 'right', label: 'Align right', icon: 'AlignEndVertical' },
+  { mode: 'top', label: 'Align top', icon: 'AlignStartHorizontal' },
+  { mode: 'center-y', label: 'Align vertical centers', icon: 'AlignCenterHorizontal' },
+  { mode: 'bottom', label: 'Align bottom', icon: 'AlignEndHorizontal' },
+] as const
+
+const DISTRIBUTE_ACTIONS = [
+  { axis: 'x', label: 'Distribute horizontally', icon: 'BetweenVerticalStart' },
+  { axis: 'y', label: 'Distribute vertically', icon: 'BetweenHorizontalStart' },
+] as const
 
 /** Point editing only applies to paths and lines. */
 const canEditVector = computed(() => Boolean(selected.value))
@@ -63,7 +106,6 @@ const editModeTitle = computed(() =>
 const enterVectorEdit = (): void => {
   const element = selected.value
   if (!element) return
-  activeEditTool.value = 'move'
   store.penCancel()
   store.enterVectorEdit(element.id)
 }
@@ -100,7 +142,7 @@ const display = (value: number): string =>
 </script>
 
 <template>
-  <div class="edit-toolbar">
+  <div class="edit-toolbar" @pointerup="returnKeyboardToCanvas">
     <div
       class="toolbar-row toolbar-tools"
       :class="{ 'toolbar-vector': vectorEditing }"
@@ -179,9 +221,12 @@ const display = (value: number): string =>
             :key="entry.key"
             type="button"
             class="edit-tool"
-            :class="{ 'is-active': entry.key === activeEditTool }"
+            :class="{ 'is-active': entry.key === 'move' }"
             :aria-label="entry.label"
-            :aria-pressed="entry.key === activeEditTool"
+            :aria-pressed="entry.key === 'move'"
+            :aria-disabled="isPlannedTool(entry.key)"
+            :disabled="isPlannedTool(entry.key)"
+            :title="isPlannedTool(entry.key) ? '开发中 · Coming soon' : entry.label"
             @click="chooseEditTool(entry.key)"
           >
             <UiIcon :name="entry.icon" :size="16" :stroke-width="2" />
@@ -191,7 +236,14 @@ const display = (value: number): string =>
 
         <span class="divider" aria-hidden="true" />
 
-        <button type="button" class="edit-tool" disabled aria-label="More">
+        <button
+          type="button"
+          class="edit-tool"
+          disabled
+          aria-disabled="true"
+          aria-label="More"
+          title="开发中 · Coming soon"
+        >
           <span>More</span>
           <UiIcon name="ChevronDown" :size="16" :stroke-width="2" />
         </button>
@@ -237,6 +289,130 @@ const display = (value: number): string =>
           @click="snap = !snap"
         >
           <UiIcon name="Magnet" :size="16" :stroke-width="2" />
+        </button>
+      </div>
+    </div>
+
+    <div
+      v-if="!vectorEditing"
+      class="toolbar-row toolbar-edit"
+      role="toolbar"
+      aria-label="Transform"
+    >
+      <div class="tool-cluster">
+        <button
+          type="button"
+          class="tool-button"
+          title="Rotate left 90°"
+          aria-label="Rotate left 90 degrees"
+          :disabled="!canTransform"
+          @click="rotate(-90)"
+        >
+          <UiIcon name="RotateCcw" :size="16" :stroke-width="2" />
+        </button>
+        <button
+          type="button"
+          class="tool-button"
+          title="Rotate right 90°"
+          aria-label="Rotate right 90 degrees"
+          :disabled="!canTransform"
+          @click="rotate(90)"
+        >
+          <UiIcon name="RotateCw" :size="16" :stroke-width="2" />
+        </button>
+        <button
+          type="button"
+          class="tool-button"
+          title="Flip horizontal"
+          aria-label="Flip horizontal"
+          :disabled="!canTransform"
+          @click="flip('horizontal')"
+        >
+          <UiIcon name="FlipHorizontal2" :size="16" :stroke-width="2" />
+        </button>
+        <button
+          type="button"
+          class="tool-button"
+          title="Flip vertical"
+          aria-label="Flip vertical"
+          :disabled="!canTransform"
+          @click="flip('vertical')"
+        >
+          <UiIcon name="FlipVertical2" :size="16" :stroke-width="2" />
+        </button>
+      </div>
+
+      <span class="divider" aria-hidden="true" />
+
+      <div class="tool-cluster" role="group" aria-label="Align">
+        <button
+          v-for="action in ALIGN_ACTIONS"
+          :key="action.mode"
+          type="button"
+          class="tool-button"
+          :title="action.label"
+          :aria-label="action.label"
+          :disabled="!canAlign"
+          @click="align(action.mode)"
+        >
+          <UiIcon :name="action.icon" :size="16" :stroke-width="2" />
+        </button>
+      </div>
+
+      <span class="divider" aria-hidden="true" />
+
+      <div class="tool-cluster" role="group" aria-label="Distribute and layer">
+        <button
+          v-for="action in DISTRIBUTE_ACTIONS"
+          :key="action.axis"
+          type="button"
+          class="tool-button"
+          :title="action.label"
+          :aria-label="action.label"
+          :disabled="!canDistribute"
+          @click="distribute(action.axis)"
+        >
+          <UiIcon :name="action.icon" :size="16" :stroke-width="2" />
+        </button>
+        <button
+          type="button"
+          class="tool-button"
+          title="Bring forward"
+          aria-label="Bring forward"
+          :disabled="!canTransform"
+          @click="store.raiseSelection()"
+        >
+          <UiIcon name="ArrowUp" :size="16" :stroke-width="2" />
+        </button>
+        <button
+          type="button"
+          class="tool-button"
+          title="Send backward"
+          aria-label="Send backward"
+          :disabled="!canTransform"
+          @click="store.lowerSelection()"
+        >
+          <UiIcon name="ArrowDown" :size="16" :stroke-width="2" />
+        </button>
+        <button
+          type="button"
+          class="tool-button"
+          title="Bring to front"
+          aria-label="Bring to front"
+          :disabled="!canTransform"
+          @click="store.bringSelectionToFront()"
+        >
+          <UiIcon name="BringToFront" :size="16" :stroke-width="2" />
+        </button>
+        <button
+          type="button"
+          class="tool-button"
+          title="Send to back"
+          aria-label="Send to back"
+          :disabled="!canTransform"
+          @click="store.sendSelectionToBack()"
+        >
+          <UiIcon name="SendToBack" :size="16" :stroke-width="2" />
         </button>
       </div>
     </div>
@@ -310,6 +486,11 @@ const display = (value: number): string =>
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.toolbar-edit {
+  margin-top: 8px;
+  flex-wrap: wrap;
 }
 
 .toolbar-props {

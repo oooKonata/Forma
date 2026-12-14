@@ -421,6 +421,7 @@ const measure = (shapes: Shape[], viewBox: string): Bounds | null => {
   let top = Number.POSITIVE_INFINITY
   let right = Number.NEGATIVE_INFINITY
   let bottom = Number.NEGATIVE_INFINITY
+  let measured = 0
 
   for (const child of Array.from(svg.children)) {
     const graphics = child as SVGGraphicsElement
@@ -430,7 +431,14 @@ const measure = (shapes: Shape[], viewBox: string): Bounds | null => {
     } catch {
       continue
     }
-    if (!box || box.width === 0 || box.height === 0) continue
+    if (!box) continue
+    // A `<line>` (and any path that only runs along one axis, like "M12 5v14")
+    // reports a flat box: zero width or zero height. It is still artwork, and it
+    // is often the piece that reaches furthest — Lucide's "download" puts its
+    // arrow shaft there. Dropping flat boxes from the union shrinks the measured
+    // box on one axis only, so the glyph gets scaled and centred around the
+    // wrong rectangle and the parts outside it are clipped by the stage.
+    measured += 1
     left = Math.min(left, box.x)
     top = Math.min(top, box.y)
     right = Math.max(right, box.x + box.width)
@@ -439,7 +447,9 @@ const measure = (shapes: Shape[], viewBox: string): Bounds | null => {
 
   svg.remove()
 
-  if (!Number.isFinite(left) || right <= left || bottom <= top) return null
+  // Nothing measurable at all: report that rather than a 0 × 0 box. A box that is
+  // flat on one axis is legitimate (a single horizontal rule) and still imports.
+  if (measured === 0) return null
 
   return { x: left, y: top, width: right - left, height: bottom - top }
 }
@@ -756,7 +766,10 @@ export const importSvg = (
   }
 
   const span = Math.max(bounds.width, bounds.height)
-  const scale = TARGET / (span > 0 ? span : 1)
+  // A glyph with no span at all (a single dot, or one stroke that never moves)
+  // has nothing to fill: 1:1 keeps it the size of the shared stroke instead of
+  // scaling a zero-length shape up by the whole live area.
+  const scale = span > 0 ? TARGET / span : 1
   const scaleMatrix: Matrix = [
     scale,
     0,

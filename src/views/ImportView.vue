@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
-import { onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { onMounted, ref } from 'vue'
+import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import IconEditor from '@/components/icon-editor/IconEditor.vue'
+import ConfirmDialog from '@/components/ConfirmDialog.vue'
+import { useToast } from '@/composables/useToast'
 import { useImportStore } from '@/stores/import'
 import { useLibraryStore } from '@/stores/library'
 import type { IconNode } from 'lucide'
@@ -14,11 +16,62 @@ const library = useLibraryStore()
 
 const { draft } = storeToRefs(importer)
 const { activeLibraryId } = storeToRefs(library)
+const toast = useToast()
 
-const cancel = () => {
-  importer.clear()
-  router.push({ name: 'library' })
+const dirty = ref(false)
+const saving = ref(false)
+const saveError = ref('')
+const confirmOpen = ref(false)
+let pendingLeave: ((ok: boolean) => void) | null = null
+let allowLeave = false
+
+const askDiscard = (): Promise<boolean> => {
+  confirmOpen.value = true
+  return new Promise<boolean>((resolve) => {
+    pendingLeave = resolve
+  })
 }
+
+const settleConfirm = (ok: boolean): void => {
+  confirmOpen.value = false
+  const resolve = pendingLeave
+  pendingLeave = null
+  resolve?.(ok)
+}
+
+/** A fresh edit clears the previous failure banner. */
+const onDirty = (value: boolean): void => {
+  dirty.value = value
+  if (value) saveError.value = ''
+}
+
+const reasonMessage = (
+  reason: 'duplicate' | 'empty' | 'readonly',
+  name: string,
+): string => {
+  if (reason === 'duplicate') {
+    return `An icon named “${name}” already exists in this library.`
+  }
+  if (reason === 'readonly') {
+    return 'The shipped Lucide library is read-only. Save into a custom library.'
+  }
+  return 'Draw at least one shape before saving this icon.'
+}
+
+const cancel = async () => {
+  if (dirty.value) {
+    const discard = await askDiscard()
+    if (!discard) return
+  }
+  allowLeave = true
+  importer.clear()
+  void router.push({ name: 'library' })
+}
+
+onBeforeRouteLeave(async () => {
+  if (!dirty.value || allowLeave) return true
+  return askDiscard()
+})
 
 const save = (payload: {
   name: string
@@ -28,7 +81,16 @@ const save = (payload: {
   paint: IconPaint
 }) => {
   const current = draft.value
-  if (!current) return
+  if (!current || saving.value) return
+  saving.value = true
+  saveError.value = ''
+
+  if (!payload.nodes.length) {
+    saveError.value = reasonMessage('empty', payload.name)
+    toast.showToast(saveError.value, 'error')
+    saving.value = false
+    return
+  }
 
   const result = library.addCustomIcon({
     name: payload.name,
@@ -39,10 +101,18 @@ const save = (payload: {
     source: { ...current.source, elements: payload.nodes.length },
   })
 
-  if (!result.ok) return
+  if (!result.ok) {
+    saveError.value = reasonMessage(result.reason, payload.name)
+    toast.showToast(saveError.value, 'error')
+    saving.value = false
+    return
+  }
 
+  toast.showToast(`Saved “${result.name}”.`, 'success')
   importer.clear()
-  router.push({ name: 'library' })
+  allowLeave = true
+  // Stay in the editor, now pointed at the saved icon instead of the draft.
+  void router.replace({ name: 'edit', params: { name: result.name } })
 }
 
 onMounted(() => {
@@ -60,9 +130,22 @@ onMounted(() => {
     :initial-name="draft.suggestedName"
     :initial-library-id="activeLibraryId"
     :warnings="draft.warnings"
+    :save-error="saveError"
     allow-builtin-library
     save-label="Save"
     @save="save"
     @cancel="cancel"
+    @update:dirty="onDirty"
+  />
+
+  <ConfirmDialog
+    :open="confirmOpen"
+    title="Discard changes?"
+    body="This imported icon has unsaved changes. Leaving now loses them."
+    confirm-label="Discard"
+    cancel-label="Keep editing"
+    tone="danger"
+    @confirm="settleConfirm(true)"
+    @cancel="settleConfirm(false)"
   />
 </template>

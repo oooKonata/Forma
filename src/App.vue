@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import AppHeader from '@/components/AppHeader.vue'
+import AppToast from '@/components/AppToast.vue'
 import IconTooltip from '@/components/IconTooltip.vue'
 import LeftSidebar from '@/components/LeftSidebar.vue'
 import OverlayScrollbar from '@/components/OverlayScrollbar.vue'
@@ -97,6 +98,7 @@ onBeforeUnmount(() => {
     </div>
 
     <IconTooltip />
+    <AppToast />
   </div>
 </template>
 

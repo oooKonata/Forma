@@ -33,7 +33,7 @@ interface AnchorDrag {
   start: Point
   initial: EditorElement
   /** A click without movement must not create an undo step. */
-  moved: boolean
+  snapshotted: boolean
 }
 
 interface DrawDrag {
@@ -42,12 +42,32 @@ interface DrawDrag {
   current: Point
 }
 
+interface MarqueeDrag {
+  kind: 'marquee'
+  start: Point
+  current: Point
+  additive: boolean
+}
+
 interface MoveDrag {
   kind: 'move'
+  /** Snapped pointer position the movement is measured from (canvas units). */
   start: Point
+  /** Raw press position, so a click never counts as a drag. */
+  press: Point
+  /** Client-space press point, used by Alt-click cycling on release. */
+  client: Point
   /** Every object that takes part in the drag (multi selection moves together). */
   initial: EditorElement[]
-  moved: boolean
+  /** Alt+drag copies the selection on the first real delta. */
+  duplicate: boolean
+  snapshotted: boolean
+}
+
+interface PanDrag {
+  kind: 'pan'
+  startClient: Point
+  startPan: Point
 }
 
 interface PenDrag {
@@ -64,6 +84,8 @@ interface ResizeDrag {
   start: Point
   bounds: { x: number; y: number; width: number; height: number }
   initial: EditorElement[]
+  /** Resize/points-resize snapshot on the first real delta, never on press. */
+  snapshotted: boolean
 }
 
 interface PointsResizeDrag {
@@ -73,13 +95,7 @@ interface PointsResizeDrag {
   bounds: { x: number; y: number; width: number; height: number }
   initial: PathElement
   indices: number[]
-}
-
-interface MarqueeDrag {
-  kind: 'marquee'
-  start: Point
-  current: Point
-  additive: boolean
+  snapshotted: boolean
 }
 
 type Drag =
@@ -87,9 +103,12 @@ type Drag =
   | DrawDrag
   | MarqueeDrag
   | MoveDrag
+  | PanDrag
   | PenDrag
   | PointsResizeDrag
   | ResizeDrag
+
+const emit = defineEmits<{ (event: 'request-close'): void }>()
 
 const store = useEditStore()
 const {
@@ -125,9 +144,49 @@ const drag = ref<Drag | null>(null)
 let penEndedAt = 0
 const hoverId = ref<string | null>(null)
 const canvasScale = ref(1)
+const frameSize = ref({ width: 0, height: 0 })
 let resizeObserver: ResizeObserver | null = null
 
+/** Artboard side, in canvas units. */
 const CANVAS = 24
+/**
+ * Air around the artboard, in canvas units. Handles and the size chip stick
+ * out past the artboard edges; this padding gives them room so nothing clips
+ * without needing to draw outside the SVG viewport.
+ */
+const VIEW_PAD = 2
+const VIEW_MIN = -VIEW_PAD
+const VIEW_SIZE = CANVAS + VIEW_PAD * 2
+const viewBox = `${VIEW_MIN} ${VIEW_MIN} ${VIEW_SIZE} ${VIEW_SIZE}`
+
+const ZOOM_MIN = 0.5
+const ZOOM_MAX = 8
+
+/** Viewport state: `pan` is in view units, `zoom` scales the whole artboard. */
+const zoom = ref(1)
+const pan = ref<Point>({ x: 0, y: 0 })
+/** Holding Space turns the next press into a pan instead of a pick. */
+const spaceDown = ref(false)
+/** Smart-snap indicator lines, hidden again when the drag ends. */
+const snapGuides = ref<{ x: number | null; y: number | null }>({
+  x: null,
+  y: null,
+})
+const viewportTransform = computed(
+  () => `translate(${pan.value.x} ${pan.value.y}) scale(${zoom.value})`,
+)
+const snapGuideMarks = computed(() => {
+  const marks: Array<{ id: string; axis: 'x' | 'y'; value: number }> = []
+  if (snapGuides.value.x !== null) {
+    marks.push({ id: 'x', axis: 'x', value: snapGuides.value.x })
+  }
+  if (snapGuides.value.y !== null) {
+    marks.push({ id: 'y', axis: 'y', value: snapGuides.value.y })
+  }
+  return marks
+})
+/** Pointer currently captured by the stage, so it is released exactly once. */
+let activePointer: number | null = null
 
 const clamp = (value: number, min: number, max: number): number =>
   Math.min(max, Math.max(min, value))
@@ -137,16 +196,33 @@ const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 const toUnits = (event: PointerEvent | MouseEvent): Point => {
   const rect = svg.value?.getBoundingClientRect()
   if (!rect || !rect.width) return { x: 0, y: 0 }
+  // Inverse of the viewBox + pan/zoom transform below.
+  const perUnit = rect.width / VIEW_SIZE
+  const viewX = (event.clientX - rect.left) / perUnit + VIEW_MIN
+  const viewY = (event.clientY - rect.top) / perUnit + VIEW_MIN
   return {
-    x: ((event.clientX - rect.left) / rect.width) * CANVAS,
-    y: ((event.clientY - rect.top) / rect.height) * CANVAS,
+    x: (viewX - pan.value.x) / zoom.value,
+    y: (viewY - pan.value.y) / zoom.value,
   }
 }
 
 const scale = computed(() => canvasScale.value)
 
+/** Screen pixels per canvas unit, pan/zoom included. */
+const screenZoom = computed(() => scale.value * zoom.value)
+
 /** Converts a screen-pixel measurement into canvas units. */
-const screen = (pixels: number): number => pixels / Math.max(scale.value, 0.01)
+const screen = (pixels: number): number =>
+  pixels / Math.max(screenZoom.value, 0.01)
+
+/** Converts a canvas-unit delta into screen pixels. */
+const pixels = (units: number): number => units * screenZoom.value
+
+/** Artboard point to frame pixels, for the HTML chips layered over the SVG. */
+const toFrame = (point: Point): Point => ({
+  x: (pan.value.x + point.x * zoom.value - VIEW_MIN) * scale.value,
+  y: (pan.value.y + point.y * zoom.value - VIEW_MIN) * scale.value,
+})
 
 const snapPoint = (point: Point): Point => {
   const step = snap.value ? snapStep.value : 0
@@ -157,6 +233,71 @@ const snapPoint = (point: Point): Point => {
     y: clamp(snapValue(point.y), 0, CANVAS),
   }
 }
+
+/**
+ * Keeps the artboard reachable: the visible window may leave at most the
+ * surrounding padding empty on any side.
+ */
+const clampPan = (value: Point): Point => {
+  const minX = VIEW_MIN + 2 - CANVAS * zoom.value
+  const minY = VIEW_MIN + 2 - CANVAS * zoom.value
+  const maxX = VIEW_MIN + VIEW_SIZE - 2
+  const maxY = VIEW_MIN + VIEW_SIZE - 2
+  return {
+    x: clamp(value.x, minX, maxX),
+    y: clamp(value.y, minY, maxY),
+  }
+}
+
+/**
+ * Zooms around `focus` (artboard units) so the point under the cursor stays
+ * put; without a focus point the artboard centre is kept.
+ */
+const setZoom = (next: number, focus?: Point): void => {
+  const level = clamp(next, ZOOM_MIN, ZOOM_MAX)
+  if (level === zoom.value) return
+  const anchor = focus ?? { x: CANVAS / 2, y: CANVAS / 2 }
+  const view = {
+    x: pan.value.x + anchor.x * zoom.value,
+    y: pan.value.y + anchor.y * zoom.value,
+  }
+  zoom.value = level
+  pan.value = clampPan({
+    x: view.x - anchor.x * level,
+    y: view.y - anchor.y * level,
+  })
+}
+
+/** Resets zoom and pan so the whole artboard is centred again. */
+const fitView = (): void => {
+  zoom.value = 1
+  pan.value = { x: 0, y: 0 }
+}
+
+/** Zooms around the pointer, which stays over the same artboard spot. */
+const zoomAtPointer = (factor: number, event: PointerEvent | WheelEvent): void => {
+  setZoom(zoom.value * factor, toUnits(event))
+}
+
+const onWheel = (event: WheelEvent): void => {
+  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 300 : 1
+  const deltaX = event.deltaX * unit
+  const deltaY = event.deltaY * unit
+  if (event.ctrlKey || event.metaKey) {
+    zoomAtPointer(Math.exp(-deltaY * 0.002), event)
+    return
+  }
+  // `pan` lives in view units, which are scaled by `scale` alone, so wheel
+  // panning moves the artboard one pixel per wheel pixel at any zoom level.
+  const step = Math.max(scale.value, 0.01)
+  pan.value = clampPan({
+    x: pan.value.x - (event.shiftKey ? deltaY : deltaX) / step,
+    y: pan.value.y - (event.shiftKey ? 0 : deltaY) / step,
+  })
+}
+
+/** Display value of the zoom chip. */
+const zoomPercent = computed(() => `${Math.round(zoom.value * 100)}%`)
 
 const gridPath = computed(() => {
   const out: string[] = []
@@ -363,10 +504,42 @@ const handleAt = (
   return null
 }
 
+/** Hidden objects are neither painted nor hit-tested, locked ones are inert. */
+const isHidden = (element: EditorElement): boolean => element.hidden === true
+const isLocked = (element: EditorElement): boolean => element.locked === true
+
+const elementById = (id: string | null): EditorElement | undefined =>
+  id ? elements.value.find((entry) => entry.id === id) : undefined
+
+/** Locked objects refuse every pick, point and resize affordance. */
+const selectionLocked = computed(() =>
+  selectedElements.value.some((element) => isLocked(element)),
+)
+
+/** Paint list, in array order so later entries sit on top. */
+const visibleElements = computed(() =>
+  elements.value.filter((element) => !isHidden(element)),
+)
+
+/** Selection outlines skip hidden objects, which have no visible geometry. */
+const outlinedElements = computed(() =>
+  selectedElements.value.filter((element) => !isHidden(element)),
+)
+
+const hoveredElement = computed(() => {
+  const element = elementById(hoverId.value)
+  if (!element || isHidden(element) || isLocked(element)) return null
+  return element
+})
+
 /** Object handles only exist while the whole shape (not points) is selected. */
 const showObjectHandles = computed(
   () =>
-    selected.value !== null && tool.value === 'select' && !vectorEditing.value,
+    selected.value !== null &&
+    !isHidden(selected.value) &&
+    tool.value === 'select' &&
+    !vectorEditing.value &&
+    !selectionLocked.value,
 )
 
 /** Resize frame: the object box, or the hull of a multi-point selection. */
@@ -374,6 +547,7 @@ const showResizeBox = computed(
   () =>
     tool.value === 'select' &&
     bounds.value !== null &&
+    !selectionLocked.value &&
     (vectorEditing.value || showObjectHandles.value),
 )
 
@@ -419,7 +593,7 @@ const cursorForPoint = (raw: Point): string | null => {
   if (handle) return HANDLE_CURSORS[handle.id]
   // Stay forgiving outside the 7px handles: the whole edge band reacts too,
   // which is how Figma's resize cursors feel.
-  const band = 10 / Math.max(scale.value, 0.01)
+  const band = screen(10)
   const nearLeft = Math.abs(raw.x - box.x) <= band
   const nearRight = Math.abs(raw.x - (box.x + box.width)) <= band
   const nearTop = Math.abs(raw.y - box.y) <= band
@@ -560,15 +734,19 @@ const sizeChipText = computed(() => {
 const sizeChipStyle = computed(() => {
   const box = bounds.value
   if (!box) return {}
+  const bottom = toFrame({ x: box.x + box.width / 2, y: box.y + box.height })
+  const top = toFrame({ x: box.x, y: box.y })
+  // Below the box by default; flip above when the frame has no room left.
+  const flip = bottom.y + 8 > frameSize.value.height - 26
   return {
-    left: `${(box.x + box.width / 2) * scale.value}px`,
-    top: `${(box.y + box.height) * scale.value + 8}px`,
+    left: `${clamp(bottom.x, 40, Math.max(40, frameSize.value.width - 40))}px`,
+    top: `${flip ? Math.max(4, top.y - 26) : bottom.y + 8}px`,
   }
 })
 
 const visibleAnchors = computed<EditorAnchor[]>(() => {
   const element = selected.value
-  if (!element) return []
+  if (!element || isHidden(element) || isLocked(element)) return []
   // Object mode shows whole-object handles; point anchors belong to edit mode.
   if (!vectorEditing.value) {
     return element.kind === 'rect'
@@ -654,6 +832,12 @@ const handleOwner = (
 }
 
 watch(selected, (element) => {
+  // Point editing only: an active anchor that leaks into object mode makes
+  // Delete target a vertex instead of the whole object.
+  if (!vectorEditing.value) {
+    if (selectedAnchorId.value !== null) store.selectAnchor(null)
+    return
+  }
   if (element?.kind !== 'path') return
   if (anchors.value.some((anchor) => anchor.id === selectedAnchorId.value)) return
   const curved = anchors.value.find(
@@ -669,14 +853,15 @@ watch(selected, (element) => {
 })
 
 const hitAnchor = (point: Point): EditorAnchor | null => {
+  if (selectionLocked.value) return null
   let best: EditorAnchor | null = null
   let bestDistance = Number.POSITIVE_INFINITY
   visibleAnchors.value.forEach((anchor) => {
-    const pixels =
+    const tolerance = screen(
       anchor.kind === 'c1' || anchor.kind === 'c2' || anchor.kind === 'radius'
         ? 8
-        : 10
-    const tolerance = pixels / Math.max(scale.value, 0.01)
+        : 10,
+    )
     const distance = Math.hypot(anchor.x - point.x, anchor.y - point.y)
     if (distance <= tolerance && distance < bestDistance) {
       best = anchor
@@ -826,8 +1011,167 @@ const shiftElement = (
   return next
 }
 
+/** Bounding box of a group of elements, in canvas units. */
+const unionBounds = (
+  list: EditorElement[],
+): { x: number; y: number; width: number; height: number } | null => {
+  let left = Number.POSITIVE_INFINITY
+  let top = Number.POSITIVE_INFINITY
+  let right = Number.NEGATIVE_INFINITY
+  let bottom = Number.NEGATIVE_INFINITY
+  list.forEach((entry) => {
+    const box = store.boundsOf(entry)
+    if (!box) return
+    left = Math.min(left, box.x)
+    top = Math.min(top, box.y)
+    right = Math.max(right, box.x + box.width)
+    bottom = Math.max(bottom, box.y + box.height)
+  })
+  if (!Number.isFinite(left)) return null
+  return { x: left, y: top, width: right - left, height: bottom - top }
+}
+
+const sameBox = (
+  a: { x: number; y: number; width: number; height: number },
+  b: { x: number; y: number; width: number; height: number },
+): boolean =>
+  Math.abs(a.x - b.x) < 1e-6 &&
+  Math.abs(a.y - b.y) < 1e-6 &&
+  Math.abs(a.width - b.width) < 1e-6 &&
+  Math.abs(a.height - b.height) < 1e-6
+
+/** Smart-snap candidates: artboard edges + centre, then every other object. */
+const snapLines = (excludeIds: string[]): { x: number[]; y: number[] } => {
+  const x = [0, CANVAS / 2, CANVAS]
+  const y = [0, CANVAS / 2, CANVAS]
+  elements.value.forEach((element) => {
+    if (excludeIds.includes(element.id) || isHidden(element)) return
+    const box = store.boundsOf(element)
+    if (!box) return
+    x.push(box.x, box.x + box.width / 2, box.x + box.width)
+    y.push(box.y, box.y + box.height / 2, box.y + box.height)
+  })
+  return { x, y }
+}
+
+/** Closest pairing between the moving bbox edges/centre and a snap line. */
+const closestSnap = (
+  edges: number[],
+  lines: number[],
+  tolerance: number,
+): { shift: number; line: number } | null => {
+  let best: { shift: number; line: number } | null = null
+  edges.forEach((edge) => {
+    lines.forEach((line) => {
+      const shift = line - edge
+      if (Math.abs(shift) > tolerance) return
+      if (!best || Math.abs(shift) < Math.abs(best.shift)) {
+        best = { shift, line }
+      }
+    })
+  })
+  return best
+}
+
+/**
+ * Snaps a move delta to the smart guides, axis by axis. Grid snapping already
+ * happened on the pointer, so a free axis simply keeps its grid-snapped delta
+ * when no line is close enough.
+ */
+const snapMove = (
+  current: MoveDrag,
+  delta: Point,
+  axes: { x: boolean; y: boolean },
+): { delta: Point; guides: { x: number | null; y: number | null } } => {
+  const box = unionBounds(current.initial)
+  if (!box) return { delta, guides: { x: null, y: null } }
+  const lines = snapLines(current.initial.map((entry) => entry.id))
+  const tolerance = screen(6)
+  const xSnap = axes.x
+    ? closestSnap(
+        [box.x + delta.x, box.x + box.width / 2 + delta.x, box.x + box.width + delta.x],
+        lines.x,
+        tolerance,
+      )
+    : null
+  const ySnap = axes.y
+    ? closestSnap(
+        [box.y + delta.y, box.y + box.height / 2 + delta.y, box.y + box.height + delta.y],
+        lines.y,
+        tolerance,
+      )
+    : null
+  return {
+    delta: {
+      x: delta.x + (xSnap?.shift ?? 0),
+      y: delta.y + (ySnap?.shift ?? 0),
+    },
+    guides: { x: xSnap ? xSnap.line : null, y: ySnap ? ySnap.line : null },
+  }
+}
+
+/** Shift locks a move to its dominant axis. */
+const lockAxis = (delta: Point): 'x' | 'y' | null => {
+  if (Math.abs(delta.x) === Math.abs(delta.y)) return null
+  return Math.abs(delta.x) > Math.abs(delta.y) ? 'x' : 'y'
+}
+
+const capturePointer = (event: PointerEvent): void => {
+  activePointer = event.pointerId
+  stage.value?.setPointerCapture(event.pointerId)
+}
+
+const releasePointer = (): void => {
+  if (activePointer !== null && stage.value?.hasPointerCapture(activePointer)) {
+    stage.value.releasePointerCapture(activePointer)
+  }
+  activePointer = null
+}
+
+const addToSelection = (ids: string[]): void => {
+  store.selectMany(
+    ids.filter((id) => {
+      const element = elementById(id)
+      return element !== undefined && !isHidden(element) && !isLocked(element)
+    }),
+    true,
+  )
+}
+
+/** Starts dragging the current selection (or its Alt+drag copies later). */
+const beginMove = (event: PointerEvent, raw: Point, point: Point): void => {
+  // Locked layers travel with the selection but never move with it.
+  const initial = selectedElements.value
+    .filter((entry) => !isLocked(entry) && !isHidden(entry))
+    .map(clone)
+  if (!initial.length) return
+  drag.value = {
+    kind: 'move',
+    start: point,
+    press: raw,
+    client: { x: event.clientX, y: event.clientY },
+    initial,
+    // A plain click must not duplicate: the copy is made on the first delta.
+    duplicate: event.altKey,
+    snapshotted: false,
+  }
+  capturePointer(event)
+}
+
 const onPointerDown = (event: PointerEvent): void => {
+  // The stage owns the pointer, so it may own the keyboard shortcuts too.
+  stage.value?.focus({ preventScroll: true })
   if (event.button !== 0) return
+  // Space turns the pointer into a pan, exactly like Figma's hand tool.
+  if (spaceDown.value) {
+    drag.value = {
+      kind: 'pan',
+      startClient: { x: event.clientX, y: event.clientY },
+      startPan: { ...pan.value },
+    }
+    capturePointer(event)
+    return
+  }
   const raw = toUnits(event)
   const point = snapPoint(raw)
 
@@ -836,8 +1180,7 @@ const onPointerDown = (event: PointerEvent): void => {
     if (
       first &&
       penPoints.value.length > 1 &&
-      Math.hypot(first.x - point.x, first.y - point.y) <=
-        8 / Math.max(scale.value, 0.01)
+      Math.hypot(first.x - point.x, first.y - point.y) <= screen(8)
     ) {
       store.penFinish(true)
       penEndedAt = performance.now()
@@ -850,13 +1193,13 @@ const onPointerDown = (event: PointerEvent): void => {
     // Compare against the raw press position: `point` is snapped, so a click
     // that never moves would otherwise look like a multi-pixel drag.
     drag.value = { kind: 'pen', index: penPoints.value.length - 1, start: raw }
-    stage.value?.setPointerCapture(event.pointerId)
+    capturePointer(event)
     return
   }
 
   if (tool.value === 'line' || tool.value === 'rect' || tool.value === 'circle') {
     drag.value = { kind: 'draw', start: point, current: point }
-    stage.value?.setPointerCapture(event.pointerId)
+    capturePointer(event)
     return
   }
 
@@ -872,7 +1215,7 @@ const onPointerDown = (event: PointerEvent): void => {
       const path = store.editingPath
       const indices = selectedPoints.value.map((entry) => entry.index)
       if (path && indices.length > 1) {
-        store.snapshot()
+        // No snapshot on press: a click without movement keeps undo untouched.
         drag.value = {
           kind: 'points-resize',
           handle: objectHandle.id,
@@ -880,20 +1223,21 @@ const onPointerDown = (event: PointerEvent): void => {
           bounds: { ...bounds.value },
           initial: clone(path),
           indices,
+          snapshotted: false,
         }
-        stage.value?.setPointerCapture(event.pointerId)
+        capturePointer(event)
         return
       }
     } else if (element) {
-      store.snapshot()
       drag.value = {
         kind: 'resize',
         handle: objectHandle.id,
         start: point,
         bounds: { ...bounds.value },
         initial: selectedElements.value.map(clone),
+        snapshotted: false,
       }
-      stage.value?.setPointerCapture(event.pointerId)
+      capturePointer(event)
       return
     }
   }
@@ -916,24 +1260,22 @@ const onPointerDown = (event: PointerEvent): void => {
       anchor,
       start: point,
       initial: clone(element),
-      moved: false,
+      snapshotted: false,
     }
-    stage.value?.setPointerCapture(event.pointerId)
+    capturePointer(event)
     return
   }
 
   const target = event.target as Element | null
   const holder = target?.closest('[data-element-id]') as HTMLElement | null
   const id = holder?.dataset.elementId
-  if (id) {
+  const picked = elementById(id ?? null)
+  if (id && picked && !isLocked(picked) && !isHidden(picked)) {
     if (!selectedIds.value.includes(id)) {
-      if (event.shiftKey) store.selectMany([id], true)
+      if (event.shiftKey) addToSelection([id])
       else store.select(id)
     }
-    const initial = selectedElements.value.map(clone)
-    if (!initial.length) return
-    drag.value = { kind: 'move', start: point, initial, moved: false }
-    stage.value?.setPointerCapture(event.pointerId)
+    beginMove(event, raw, point)
     return
   }
 
@@ -941,17 +1283,12 @@ const onPointerDown = (event: PointerEvent): void => {
   // While editing points the interior is left free for point marquees.
   if (
     !vectorEditing.value &&
+    !selectionLocked.value &&
     selected.value &&
     bounds.value &&
     insideBox(raw, bounds.value)
   ) {
-    drag.value = {
-      kind: 'move',
-      start: point,
-      initial: selectedElements.value.map(clone),
-      moved: false,
-    }
-    stage.value?.setPointerCapture(event.pointerId)
+    beginMove(event, raw, point)
     return
   }
 
@@ -963,7 +1300,7 @@ const onPointerDown = (event: PointerEvent): void => {
     current: raw,
     additive: event.shiftKey,
   }
-  stage.value?.setPointerCapture(event.pointerId)
+  capturePointer(event)
 }
 
 const insideBox = (
@@ -983,7 +1320,16 @@ const onPointerMove = (event: PointerEvent): void => {
   // A release the stage never heard (fast click, lost capture, leaving the
   // window) must not leave the resize stuck under the cursor.
   if (current && event.pointerType === 'mouse' && event.buttons === 0) {
-    finishDrag(event)
+    finishDrag()
+    return
+  }
+
+  if (current?.kind === 'pan') {
+    const step = Math.max(scale.value, 0.01)
+    pan.value = clampPan({
+      x: current.startPan.x + (event.clientX - current.startClient.x) / step,
+      y: current.startPan.y + (event.clientY - current.startClient.y) / step,
+    })
     return
   }
 
@@ -1010,7 +1356,7 @@ const onPointerMove = (event: PointerEvent): void => {
   if (current.kind === 'pen') {
     const distance = Math.hypot(raw.x - current.start.x, raw.y - current.start.y)
     // 4 CSS px of slop keeps a plain click from sprouting tangent handles.
-    if (distance > 4 / Math.max(scale.value, 0.01)) {
+    if (pixels(distance) > 4) {
       store.setPenHandle(current.index, raw)
     }
     penCursor.value = null
@@ -1018,35 +1364,38 @@ const onPointerMove = (event: PointerEvent): void => {
   }
 
   if (current.kind === 'resize') {
-    store.applyResizeSelection(
-      current.initial,
-      current.bounds,
-      // Snap the edges being pulled to the same 0.5 grid the draw/move paths use.
-      resizeBounds(
-        current,
-        snapPoint(raw),
-        event.shiftKey || sizeLinked.value,
-        event.altKey,
-      ),
+    const target = resizeBounds(
+      current,
+      snapPoint(raw),
+      event.shiftKey || sizeLinked.value,
+      event.altKey,
     )
+    // Snapshot on the first real delta: pressing a handle alone changes nothing.
+    if (!current.snapshotted && sameBox(target, current.bounds)) return
+    if (!current.snapshotted) {
+      store.snapshot()
+      current.snapshotted = true
+    }
+    store.applyResizeSelection(current.initial, current.bounds, target)
     return
   }
 
   if (current.kind === 'points-resize') {
-    store.applyPointsResize(
-      current.initial,
-      current.indices,
-      current.bounds,
+    const target = resizeBounds(
+      current,
+      snapPoint(raw),
+      event.shiftKey || sizeLinked.value,
+      event.altKey,
       // Points can sit much closer than 1 unit; keep the same handle logic but
       // allow the hull to stay small.
-      resizeBounds(
-        current,
-        snapPoint(raw),
-        event.shiftKey || sizeLinked.value,
-        event.altKey,
-        0.01,
-      ),
+      0.01,
     )
+    if (!current.snapshotted && sameBox(target, current.bounds)) return
+    if (!current.snapshotted) {
+      store.snapshot()
+      current.snapshotted = true
+    }
+    store.applyPointsResize(current.initial, current.indices, current.bounds, target)
     return
   }
 
@@ -1066,20 +1415,41 @@ const onPointerMove = (event: PointerEvent): void => {
       ? raw.x !== current.start.x || raw.y !== current.start.y
       : delta.x !== 0 || delta.y !== 0
     if (!moved) return
-    if (!current.moved) {
+    if (!current.snapshotted) {
       store.snapshot()
-      current.moved = true
+      current.snapshotted = true
     }
   }
 
   if (current.kind === 'move') {
-    if (delta.x === 0 && delta.y === 0) return
-    if (!current.moved) {
-      store.snapshot()
-      current.moved = true
+    const travel = Math.hypot(raw.x - current.press.x, raw.y - current.press.y)
+    // A click must neither move, copy nor snapshot anything.
+    if (pixels(travel) < 1.5) return
+    if (current.duplicate && !current.snapshotted) {
+      // Alt+drag copies on the first real delta, so the originals stay put.
+      store.duplicateSelected()
+      current.initial = selectedElements.value.map(clone)
+      current.duplicate = false
+      // duplicateSelected already pushed the history snapshot for this step.
+      current.snapshotted = true
     }
+    if (!current.snapshotted) {
+      store.snapshot()
+      current.snapshotted = true
+    }
+    const locked = event.shiftKey ? lockAxis(delta) : null
+    const move = { ...delta }
+    if (locked === 'x') move.y = 0
+    if (locked === 'y') move.x = 0
+    const snapped = snap.value
+      ? snapMove(current, move, { x: locked !== 'x', y: locked !== 'y' })
+      : { delta: move, guides: { x: null, y: null } }
+    snapGuides.value = snapped.guides
     current.initial.forEach((entry) => {
-      store.updateElement(entry.id, shiftElement(entry, delta.x, delta.y))
+      store.updateElement(
+        entry.id,
+        shiftElement(entry, snapped.delta.x, snapped.delta.y),
+      )
     })
     return
   }
@@ -1144,7 +1514,7 @@ const finishMarquee = (current: MarqueeDrag): void => {
     current.current.y - current.start.y,
   )
   // A plain click clears the selection; a drag selects what it touches.
-  if (travelled * scale.value < 3) {
+  if (pixels(travelled) < 3) {
     // A plain click clears points without leaving point editing.
     if (vectorEditing.value) {
       if (!current.additive) store.selectAnchor(null)
@@ -1163,7 +1533,9 @@ const finishMarquee = (current: MarqueeDrag): void => {
     return
   }
 
-  const ids = elements.value
+  // Hidden objects have no visible geometry to sweep; locked ones stay inert.
+  const ids = visibleElements.value
+    .filter((element) => !isLocked(element))
     .filter((element) => {
       const elementBox = store.boundsOf(element)
       if (!elementBox) return false
@@ -1178,38 +1550,54 @@ const finishMarquee = (current: MarqueeDrag): void => {
   store.selectMany(ids, current.additive)
 }
 
+/** Alt+click walks through the stacked objects under the cursor. */
+const cycleSelectionAt = (client: Point): void => {
+  const ids: string[] = []
+  document.elementsFromPoint(client.x, client.y).forEach((hit) => {
+    const holder = hit.closest('[data-element-id]') as HTMLElement | null
+    const id = holder?.dataset.elementId
+    if (id && !ids.includes(id)) ids.push(id)
+  })
+  if (ids.length < 2) return
+  // `elementsFromPoint` is front to back, so the next one is the object below.
+  const index = selected.value ? ids.indexOf(selected.value.id) : -1
+  const next = ids[(index + 1) % ids.length]
+  if (next) store.select(next)
+}
+
 /**
  * Ends whatever drag is running. Also used as a safety net for releases the
  * stage never hears (fast click, lost pointer capture, window left), so a
  * resize can never keep following the cursor after the button is up.
  */
-const finishDrag = (event: PointerEvent | null): void => {
+const finishDrag = (): void => {
   stage.value?.classList.remove('is-point-dragging')
   hoverCursor.value = null
+  snapGuides.value = { x: null, y: null }
   const current = drag.value
   if (!current) return
   if (current.kind === 'draw') finishDraw()
   if (current.kind === 'marquee') finishMarquee(current)
+  // An Alt+click never drags: walk down the stack instead of copying.
+  if (current.kind === 'move' && current.duplicate && !current.snapshotted) {
+    cycleSelectionAt(current.client)
+  }
   drag.value = null
   if (tool.value === 'pen') penCursor.value = null
-  if (
-    event &&
-    stage.value?.hasPointerCapture(event.pointerId)
-  ) {
-    stage.value.releasePointerCapture(event.pointerId)
-  }
+  releasePointer()
 }
 
-const onPointerUp = (event: PointerEvent): void => {
-  finishDrag(event)
+const onPointerUp = (): void => {
+  finishDrag()
 }
 
-const onWindowPointerEnd = (event: PointerEvent): void => {
-  if (drag.value) finishDrag(event)
+const onWindowPointerEnd = (): void => {
+  if (drag.value) finishDrag()
 }
 
 const onWindowBlur = (): void => {
-  if (drag.value) finishDrag(null)
+  spaceDown.value = false
+  if (drag.value) finishDrag()
 }
 
 /** Hit-tests the dblclick target; pointer capture can retarget it to the stage. */
@@ -1262,7 +1650,7 @@ const insertPointAt = (event: MouseEvent): boolean => {
   const element = selected.value
   if (!element || element.kind !== 'path' || tool.value !== 'select') return false
   const point = toUnits(event)
-  const tolerance = 8 / Math.max(scale.value, 0.01)
+  const tolerance = screen(8)
 
   let bestIndex = -1
   let bestDistance = tolerance
@@ -1373,6 +1761,47 @@ const isTyping = (target: EventTarget | null): boolean => {
   )
 }
 
+/** Buttons and links outside the stage keep their own key handling. */
+const isUiControl = (target: EventTarget | null): boolean => {
+  const element = target as HTMLElement | null
+  const control = element?.closest('button, [role="button"], a') ?? null
+  if (!control) return false
+  return !stage.value?.contains(control)
+}
+
+/**
+ * The canvas is the focused context unless a field or a control elsewhere
+ * already owns the focus. An unfocused page (body) still counts as the canvas,
+ * so shortcuts keep working before the first click.
+ */
+const ownsKeyboard = (target: EventTarget | null): boolean => {
+  if (isTyping(target) || isUiControl(target)) return false
+  const active = document.activeElement as HTMLElement | null
+  if (!active || active === document.body || active === document.documentElement) {
+    return true
+  }
+  return stage.value?.contains(active) ?? false
+}
+
+/** Rolls an in-flight drag back, undoing the snapshot the drag pushed. */
+const cancelDrag = (): void => {
+  const current = drag.value
+  if (!current) return
+  const snapshotted = 'snapshotted' in current ? current.snapshotted : false
+  drag.value = null
+  snapGuides.value = { x: null, y: null }
+  hoverCursor.value = null
+  stage.value?.classList.remove('is-point-dragging')
+  if (tool.value === 'pen') penCursor.value = null
+  releasePointer()
+  // The drag's own snapshot makes the rollback a single, clean history step.
+  if (snapshotted) store.undo()
+}
+
+const onKeyUp = (event: KeyboardEvent): void => {
+  if (event.code === 'Space') spaceDown.value = false
+}
+
 const TOOL_KEYS: Record<string, 'select' | 'pen' | 'line' | 'rect' | 'circle'> = {
   v: 'select',
   p: 'pen',
@@ -1382,7 +1811,9 @@ const TOOL_KEYS: Record<string, 'select' | 'pen' | 'line' | 'rect' | 'circle'> =
 }
 
 const onKeyDown = (event: KeyboardEvent): void => {
-  if (isTyping(event.target)) return
+  // Typing stays in the field and a toolbar button keeps its own keys: both
+  // mean the canvas is not the focused context.
+  if (!ownsKeyboard(event.target)) return
   const meta = event.metaKey || event.ctrlKey
 
   if (meta && event.key.toLowerCase() === 'z') {
@@ -1403,19 +1834,32 @@ const onKeyDown = (event: KeyboardEvent): void => {
   }
   if (meta) return
 
-  if (event.key === 'Escape') {
-    // Escape is owned by the canvas while the editor is open. Always consume it
-    // so the editor shell cannot navigate back to the library once the last
-    // level of selection has been cleared.
+  // Space is the temporary hand tool while the canvas has the focus.
+  if (event.code === 'Space') {
     event.preventDefault()
-    event.stopImmediatePropagation()
+    spaceDown.value = true
+    return
+  }
+
+  if (event.key === 'Escape') {
+    // A running drag consumes Escape: cancel it and restore the pre-drag state.
+    if (drag.value) {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      cancelDrag()
+      return
+    }
     if (tool.value === 'pen') {
+      event.preventDefault()
+      event.stopImmediatePropagation()
       store.penFinish()
       store.setTool('select')
       return
     }
-    // Step out one level at a time: point → point-edit mode → object → canvas.
+    // Step out one level at a time: point → point-edit mode → object → shell.
     if (vectorEditId.value) {
+      event.preventDefault()
+      event.stopImmediatePropagation()
       if (selectedAnchorIds.value.length || selectedAnchorId.value) {
         store.selectAnchor(null)
       } else {
@@ -1423,7 +1867,20 @@ const onKeyDown = (event: KeyboardEvent): void => {
       }
       return
     }
-    if (selectedIds.value.length) store.select(null)
+    if (selectedIds.value.length) {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      store.select(null)
+      return
+    }
+    // A drawing tool is still armed, so Escape stays inside the canvas.
+    if (tool.value !== 'select') {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      return
+    }
+    // Nothing left to cancel: hand the key back so the shell can close.
+    emit('request-close')
     return
   }
   if (event.key === 'Enter' && tool.value === 'pen') {
@@ -1435,9 +1892,16 @@ const onKeyDown = (event: KeyboardEvent): void => {
     event.preventDefault()
     const anchorId = selectedAnchorId.value
     const anchor = anchors.value.find((entry) => entry.id === anchorId)
-    if (anchor?.commandIndex !== undefined && selected.value?.kind === 'path') {
-      store.deleteAnchor(anchor.commandIndex)
-    } else if (!vectorEditId.value) {
+    // Vertices only belong to point editing: a leftover anchor id must never
+    // swallow Delete while the whole object is selected.
+    if (
+      vectorEditing.value &&
+      anchor?.commandIndex !== undefined &&
+      selected.value?.kind === 'path'
+    ) {
+      if (selectedAnchorIds.value.length > 1) store.deleteSelectedPoints()
+      else store.deleteAnchor(anchor.commandIndex)
+    } else {
       store.removeSelected()
     }
     return
@@ -1458,6 +1922,8 @@ const onKeyDown = (event: KeyboardEvent): void => {
   const move = moves[event.key]
   if (move) {
     event.preventDefault()
+    // Locked objects stay put, exactly like they do for pointer drags.
+    if (selectionLocked.value) return
     // In point editing the arrows nudge the selected points, not the object.
     if (vectorEditId.value && !selectedAnchorIds.value.length) return
     store.nudge(move[0], move[1])
@@ -1466,11 +1932,24 @@ const onKeyDown = (event: KeyboardEvent): void => {
 
 const measure = (): void => {
   const rect = svg.value?.getBoundingClientRect()
-  if (rect?.width) canvasScale.value = rect.width / CANVAS
+  if (!rect?.width) return
+  // The svg spans the padded viewport, so its width covers the artboard plus
+  // its breathing room; the artboard scale follows from the viewBox size.
+  // Its box is also the containing block the HTML chips are placed against.
+  canvasScale.value = rect.width / VIEW_SIZE
+  frameSize.value = { width: rect.width, height: rect.height }
 }
+
+/** Grab/grabbing wins while the hand tool is armed, otherwise hover cursors. */
+const canvasCursor = computed(() => {
+  if (drag.value?.kind === 'pan') return 'grabbing'
+  if (spaceDown.value) return 'grab'
+  return hoverCursor.value ?? undefined
+})
 
 onMounted(() => {
   window.addEventListener('keydown', onKeyDown)
+  window.addEventListener('keyup', onKeyUp)
   window.addEventListener('pointerup', onWindowPointerEnd)
   window.addEventListener('pointercancel', onWindowPointerEnd)
   window.addEventListener('blur', onWindowBlur)
@@ -1481,6 +1960,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeyDown)
+  window.removeEventListener('keyup', onKeyUp)
   window.removeEventListener('pointerup', onWindowPointerEnd)
   window.removeEventListener('pointercancel', onWindowPointerEnd)
   window.removeEventListener('blur', onWindowBlur)
@@ -1488,10 +1968,12 @@ onBeforeUnmount(() => {
 })
 
 const elementClass = (id: string): string => {
+  const element = elementById(id)
   return [
     'element',
     selected.value?.id === id ? 'is-selected' : '',
     hoverId.value === id ? 'is-hover' : '',
+    element && isLocked(element) ? 'is-locked' : '',
   ]
     .filter(Boolean)
     .join(' ')
@@ -1502,12 +1984,13 @@ const elementClass = (id: string): string => {
   <div
     ref="stage"
     class="edit-canvas"
+    tabindex="0"
     :class="[
       `tool-${tool}`,
       { 'is-object-mode': showObjectHandles, 'is-filled': paint === 'fill' },
     ]"
     :style="{
-      cursor: hoverCursor ?? undefined,
+      cursor: canvasCursor,
       '--point-cursor': POINT_CURSOR,
       '--draft-color': color,
     }"
@@ -1517,191 +2000,249 @@ const elementClass = (id: string): string => {
     @pointercancel="onPointerUp"
     @pointerleave="onPointerLeave"
     @dblclick="onDoubleClick"
+    @wheel.prevent="onWheel"
     @contextmenu.prevent
   >
-    <svg
-      ref="svg"
-      class="edit-svg"
-      viewBox="0 0 24 24"
-      aria-label="Edit canvas, 24 by 24 units"
-    >
-      <rect class="canvas-bg" x="0" y="0" width="24" height="24" />
-      <path
-        v-if="showGrid"
-        class="grid"
-        :d="gridPath"
-        :style="{ strokeWidth: screen(0.8) }"
-      />
-
-      <text
-        v-if="!elements.length"
-        class="empty-hint"
-        x="12"
-        y="12"
-        :style="{ fontSize: screen(13) }"
+    <div class="canvas-frame">
+      <svg
+        ref="svg"
+        class="edit-svg"
+        :viewBox="viewBox"
+        aria-label="Edit canvas, 24 by 24 units"
       >
-        Draw on the grid
-      </text>
+        <!-- Pan and zoom live here, so every child keeps working in units. -->
+        <g class="viewport" :transform="viewportTransform">
+          <rect class="canvas-bg" x="0" y="0" width="24" height="24" />
 
-      <g
-        v-for="element in elements"
-        :key="element.id"
-        :data-element-id="element.id"
-        :class="elementClass(element.id)"
-        :style="{
-          '--stroke': color,
-          '--fill': paint === 'fill' ? color : 'none',
-          '--stroke-width': paint === 'fill' ? 0 : strokeWidth,
-        }"
-      >
-        <EditElement :element="element" />
-      </g>
+          <g v-if="showGrid" class="guides">
+            <line
+              x1="0"
+              y1="12"
+              x2="24"
+              y2="12"
+              :style="{ strokeWidth: screen(0.8) }"
+            />
+            <line
+              x1="12"
+              y1="0"
+              x2="12"
+              y2="24"
+              :style="{ strokeWidth: screen(0.8) }"
+            />
+            <circle
+              cx="12"
+              cy="12"
+              r="12"
+              :style="{ strokeWidth: screen(0.8) }"
+            />
+          </g>
 
-      <!-- Outlines live above every object, like the selection frame, so an
-           upper layer can never hide the selected path. -->
-      <g
-        v-for="element in selectedElements"
-        :key="`outline-${element.id}`"
-        class="selection-outline"
-        :style="{ strokeWidth: screen(2) }"
-      >
-        <EditElement :element="element" />
-      </g>
+          <path
+            v-if="showGrid"
+            class="grid"
+            :d="gridPath"
+            :style="{ strokeWidth: screen(0.8) }"
+          />
 
-      <g v-if="draft" class="draft">
-        <EditElement :element="draft" />
-      </g>
+          <text
+            v-if="!visibleElements.length"
+            class="empty-hint"
+            x="12"
+            y="12"
+            :style="{ fontSize: screen(13) }"
+          >
+            Draw on the grid
+          </text>
 
-      <g v-if="tool === 'pen' && penPoints.length" class="pen-draft">
-        <path :d="penPreview" />
-        <line
-          v-for="line in penHandleLines"
-          :key="line.id"
-          :x1="line.x1"
-          :y1="line.y1"
-          :x2="line.x2"
-          :y2="line.y2"
-          class="handle-line"
-          :style="{ strokeWidth: screen(1) }"
-        />
-        <circle
-          v-for="(entry, index) in penPoints"
-          :key="`point-${index}`"
-          class="pen-point"
-          :class="{ 'is-active': index === penPoints.length - 1 }"
-          :cx="entry.x"
-          :cy="entry.y"
-          :r="screen(3.5)"
-          :style="{ strokeWidth: screen(1.25) }"
-        />
-        <circle
-          v-for="(handle, index) in penHandleDots"
-          :key="`handle-${index}`"
-          class="anchor handle pen-handle"
-          :cx="handle.x"
-          :cy="handle.y"
-          :r="screen(3.5)"
-          :style="{ strokeWidth: screen(1.25) }"
-        />
-      </g>
+          <g
+            v-for="element in visibleElements"
+            :key="element.id"
+            :data-element-id="element.id"
+            :class="elementClass(element.id)"
+            :style="{
+              '--stroke': color,
+              '--fill': paint === 'fill' ? color : 'none',
+              '--stroke-width': paint === 'fill' ? 0 : strokeWidth,
+            }"
+          >
+            <EditElement :element="element" />
+          </g>
 
-      <rect
-        v-if="marqueePreview"
-        class="marquee"
-        :x="marqueePreview.x"
-        :y="marqueePreview.y"
-        :width="marqueePreview.width"
-        :height="marqueePreview.height"
-        :style="{ strokeWidth: screen(1) }"
-      />
+          <!-- A faint copy of whatever sits under the cursor, so overlaps are
+               readable before a click. -->
+          <g
+            v-if="hoveredElement"
+            class="hover-outline"
+            :style="{ strokeWidth: screen(1.4) }"
+          >
+            <EditElement :element="hoveredElement" />
+          </g>
 
-      <g v-if="showResizeBox && bounds" class="object-box">
-        <rect
-          class="object-frame"
-          :x="bounds.x"
-          :y="bounds.y"
-          :width="bounds.width"
-          :height="bounds.height"
-          :style="{ strokeWidth: screen(1) }"
-        />
-        <rect
-          v-for="handle in objectHandles"
-          :key="`object-${handle.id}`"
-          class="object-handle"
-          :data-handle="handle.id"
-          :x="handle.x - screen(3.5)"
-          :y="handle.y - screen(3.5)"
-          :width="screen(7)"
-          :height="screen(7)"
-          :style="{ strokeWidth: screen(1) }"
-        />
-      </g>
+          <!-- Outlines live above every object, like the selection frame, so an
+               upper layer can never hide the selected path. -->
+          <g
+            v-for="element in outlinedElements"
+            :key="`outline-${element.id}`"
+            class="selection-outline"
+            :style="{ strokeWidth: screen(2) }"
+          >
+            <EditElement :element="element" />
+          </g>
 
-      <g v-if="selected && visibleAnchors.length" class="anchors">
-        <line
-          v-for="line in handleLines"
-          :key="`line-${line.id}`"
-          :x1="line.x1"
-          :y1="line.y1"
-          :x2="line.x2"
-          :y2="line.y2"
-          class="handle-line"
-          :style="{ strokeWidth: screen(1) }"
-        />
-        <template v-for="anchor in visibleAnchors" :key="anchor.id">
+          <g v-if="draft" class="draft">
+            <EditElement :element="draft" />
+          </g>
+
+          <g v-if="tool === 'pen' && penPoints.length" class="pen-draft">
+            <path :d="penPreview" />
+            <line
+              v-for="line in penHandleLines"
+              :key="line.id"
+              :x1="line.x1"
+              :y1="line.y1"
+              :x2="line.x2"
+              :y2="line.y2"
+              class="handle-line"
+              :style="{ strokeWidth: screen(1) }"
+            />
+            <circle
+              v-for="(entry, index) in penPoints"
+              :key="`point-${index}`"
+              class="pen-point"
+              :class="{ 'is-active': index === penPoints.length - 1 }"
+              :cx="entry.x"
+              :cy="entry.y"
+              :r="screen(3.5)"
+              :style="{ strokeWidth: screen(1.25) }"
+            />
+            <circle
+              v-for="(handle, index) in penHandleDots"
+              :key="`handle-${index}`"
+              class="anchor handle pen-handle"
+              :cx="handle.x"
+              :cy="handle.y"
+              :r="screen(3.5)"
+              :style="{ strokeWidth: screen(1.25) }"
+            />
+          </g>
+
           <rect
-            v-if="anchor.kind === 'c1' || anchor.kind === 'c2'"
-            class="anchor handle"
-            :class="{ 'is-picked': anchor.id === selectedAnchorId }"
-            :x="anchor.x - screen(3.6)"
-            :y="anchor.y - screen(3.6)"
-            :width="screen(7.2)"
-            :height="screen(7.2)"
-            :transform="`rotate(45 ${anchor.x} ${anchor.y})`"
+            v-if="marqueePreview"
+            class="marquee"
+            :x="marqueePreview.x"
+            :y="marqueePreview.y"
+            :width="marqueePreview.width"
+            :height="marqueePreview.height"
             :style="{ strokeWidth: screen(1) }"
           />
-          <circle
-            v-else-if="anchor.kind === 'center'"
-            class="anchor center"
-            :class="{ 'is-picked': anchor.id === selectedAnchorId }"
-            :cx="anchor.x"
-            :cy="anchor.y"
-            :r="screen(5)"
-            :style="{ strokeWidth: screen(1.25) }"
-          />
-          <circle
-            v-else-if="anchor.kind === 'radius'"
-            class="anchor radius"
-            :class="{ 'is-picked': anchor.id === selectedAnchorId }"
-            :cx="anchor.x"
-            :cy="anchor.y"
-            :r="screen(3.5)"
-            :style="{ strokeWidth: screen(1.25) }"
-          />
-          <circle
-            v-else
-            class="anchor"
-            :class="{
-              'is-picked': anchor.id === selectedAnchorId,
-              'is-multi':
-                anchor.id !== selectedAnchorId &&
-                selectedAnchorIds.includes(anchor.id),
-            }"
-            :cx="anchor.x"
-            :cy="anchor.y"
-            :r="screen(5.5)"
-            :style="{ strokeWidth: screen(1.5) }"
-          />
-        </template>
-      </g>
-    </svg>
 
-    <div
-      v-if="showResizeBox && bounds"
-      class="size-chip"
-      :style="sizeChipStyle"
-    >
-      {{ sizeChipText }}
+          <g v-if="showResizeBox && bounds" class="object-box">
+            <rect
+              class="object-frame"
+              :x="bounds.x"
+              :y="bounds.y"
+              :width="bounds.width"
+              :height="bounds.height"
+              :style="{ strokeWidth: screen(1) }"
+            />
+            <rect
+              v-for="handle in objectHandles"
+              :key="`object-${handle.id}`"
+              class="object-handle"
+              :data-handle="handle.id"
+              :x="handle.x - screen(3.5)"
+              :y="handle.y - screen(3.5)"
+              :width="screen(7)"
+              :height="screen(7)"
+              :style="{ strokeWidth: screen(1) }"
+            />
+          </g>
+
+          <g v-if="selected && visibleAnchors.length" class="anchors">
+            <line
+              v-for="line in handleLines"
+              :key="`line-${line.id}`"
+              :x1="line.x1"
+              :y1="line.y1"
+              :x2="line.x2"
+              :y2="line.y2"
+              class="handle-line"
+              :style="{ strokeWidth: screen(1) }"
+            />
+            <template v-for="anchor in visibleAnchors" :key="anchor.id">
+              <rect
+                v-if="anchor.kind === 'c1' || anchor.kind === 'c2'"
+                class="anchor handle"
+                :class="{ 'is-picked': anchor.id === selectedAnchorId }"
+                :x="anchor.x - screen(3.6)"
+                :y="anchor.y - screen(3.6)"
+                :width="screen(7.2)"
+                :height="screen(7.2)"
+                :transform="`rotate(45 ${anchor.x} ${anchor.y})`"
+                :style="{ strokeWidth: screen(1) }"
+              />
+              <circle
+                v-else-if="anchor.kind === 'center'"
+                class="anchor center"
+                :class="{ 'is-picked': anchor.id === selectedAnchorId }"
+                :cx="anchor.x"
+                :cy="anchor.y"
+                :r="screen(5)"
+                :style="{ strokeWidth: screen(1.25) }"
+              />
+              <circle
+                v-else-if="anchor.kind === 'radius'"
+                class="anchor radius"
+                :class="{ 'is-picked': anchor.id === selectedAnchorId }"
+                :cx="anchor.x"
+                :cy="anchor.y"
+                :r="screen(3.5)"
+                :style="{ strokeWidth: screen(1.25) }"
+              />
+              <circle
+                v-else
+                class="anchor"
+                :class="{
+                  'is-picked': anchor.id === selectedAnchorId,
+                  'is-multi':
+                    anchor.id !== selectedAnchorId &&
+                    selectedAnchorIds.includes(anchor.id),
+                }"
+                :cx="anchor.x"
+                :cy="anchor.y"
+                :r="screen(5.5)"
+                :style="{ strokeWidth: screen(1.5) }"
+              />
+            </template>
+          </g>
+
+          <g v-if="snapGuideMarks.length" class="snap-guides">
+            <line
+              v-for="mark in snapGuideMarks"
+              :key="mark.id"
+              :x1="mark.axis === 'x' ? mark.value : 0"
+              :y1="mark.axis === 'x' ? 0 : mark.value"
+              :x2="mark.axis === 'x' ? mark.value : 24"
+              :y2="mark.axis === 'x' ? 24 : mark.value"
+              :style="{ strokeWidth: screen(1) }"
+            />
+          </g>
+        </g>
+      </svg>
+
+      <div
+        v-if="showResizeBox && bounds"
+        class="size-chip"
+        :style="sizeChipStyle"
+      >
+        {{ sizeChipText }}
+      </div>
+
+      <!-- Unobtrusive viewport read-out; the canvas itself stays the hero. -->
+      <div class="zoom-chip" @pointerdown.stop @dblclick.stop>
+        <span class="zoom-value">{{ zoomPercent }}</span>
+        <button type="button" class="zoom-fit" @click="fitView">Fit</button>
+      </div>
     </div>
   </div>
 </template>
@@ -1713,12 +2254,31 @@ const elementClass = (id: string): string => {
   place-items: center;
   width: 100%;
   aspect-ratio: 1;
+  border-radius: 12px;
+  touch-action: none;
+  user-select: none;
+}
+
+.edit-canvas:focus {
+  outline: none;
+}
+
+/* Only keyboard focus earns the ring; a pointer click never shows it. */
+.edit-canvas:focus-visible {
+  outline: 2px solid #0d99ff;
+  outline-offset: 2px;
+}
+
+/* The frame owns the chrome, so the canvas keeps breathing room on every
+   side and edge handles are never clipped by the panel. */
+.canvas-frame {
+  position: relative;
+  width: 100%;
+  height: 100%;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--paper-card);
-  touch-action: none;
-  user-select: none;
 }
 
 .tool-pen,
@@ -1743,6 +2303,13 @@ const elementClass = (id: string): string => {
   fill: none;
   stroke: rgba(27, 26, 22, 0.1);
   stroke-width: 0.06;
+}
+
+/* Construction guides: centre cross and the 12-unit circle. */
+.guides {
+  fill: none;
+  stroke: rgba(27, 26, 22, 0.16);
+  pointer-events: none;
 }
 
 .empty-hint {
@@ -1770,6 +2337,12 @@ const elementClass = (id: string): string => {
 
 .is-filled .element {
   pointer-events: visiblePainted;
+}
+
+/* Locked layers stay as context but never take a click. */
+.element.is-locked {
+  opacity: 0.45;
+  pointer-events: none;
 }
 
 /* New shapes preview in the inspector colour, not the UI accent. */
@@ -1809,6 +2382,16 @@ const elementClass = (id: string): string => {
   stroke: #0d99ff;
   stroke-linecap: round;
   stroke-linejoin: round;
+  pointer-events: none;
+}
+
+/* Faint copy of the object under the cursor, so overlaps read before a click. */
+.hover-outline {
+  fill: none;
+  stroke: #0d99ff;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.45;
   pointer-events: none;
 }
 
@@ -1868,6 +2451,55 @@ const elementClass = (id: string): string => {
   line-height: 1.4;
   white-space: nowrap;
   pointer-events: none;
+}
+
+/* Viewport read-out: small, quiet, always above the artboard. */
+.zoom-chip {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper-raised, #ffffff);
+  box-shadow: 0 1px 2px rgba(27, 26, 22, 0.08);
+  font-family: var(--font-ui);
+  font-size: 10px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.zoom-fit {
+  padding: 1px 5px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  font: inherit;
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.zoom-fit:hover {
+  background: rgba(13, 153, 255, 0.1);
+}
+
+.zoom-fit:focus-visible {
+  outline: 2px solid #0d99ff;
+  outline-offset: 1px;
+}
+
+/* Pink alignment guides appear only while a move is snapped. */
+.snap-guides {
+  pointer-events: none;
+}
+
+.snap-guides line {
+  stroke: #f24e8c;
 }
 
 .anchors {
