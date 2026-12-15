@@ -14,6 +14,7 @@ import type {
   RectRadii,
 } from '@/types/editor'
 import { RECT_RADIUS_MAX, clampRectRadii, rectRadii } from '@/utils/rect-path'
+import { resolveElementStyle, substituteCurrentColor } from '@/utils/element-style'
 import {
   commandsToD,
   movePathAnchor,
@@ -1967,12 +1968,35 @@ onBeforeUnmount(() => {
   resizeObserver?.disconnect()
 })
 
+const styleDefaults = computed(() => ({
+  paint: paint.value,
+  strokeWidth: strokeWidth.value,
+}))
+
+const resolvedStyle = (element: EditorElement) =>
+  resolveElementStyle(element.style, styleDefaults.value)
+
+const elementStyleVars = (element: EditorElement) => {
+  const style = resolvedStyle(element)
+  return {
+    '--fill': substituteCurrentColor(style.fill, color.value),
+    '--stroke': substituteCurrentColor(style.stroke, color.value),
+    '--stroke-width': style.strokeWidth,
+    '--linecap': style.strokeLinecap,
+    '--linejoin': style.strokeLinejoin,
+    '--opacity': style.opacity,
+    '--stroke-opacity': style.strokeOpacity,
+    '--fill-opacity': style.fillOpacity,
+  }
+}
+
 const elementClass = (id: string): string => {
   const element = elementById(id)
   return [
     'element',
     selected.value?.id === id ? 'is-selected' : '',
     hoverId.value === id ? 'is-hover' : '',
+    element && resolvedStyle(element).fill !== 'none' ? 'has-fill' : '',
     element && isLocked(element) ? 'is-locked' : '',
   ]
     .filter(Boolean)
@@ -2059,11 +2083,7 @@ const elementClass = (id: string): string => {
             :key="element.id"
             :data-element-id="element.id"
             :class="elementClass(element.id)"
-            :style="{
-              '--stroke': color,
-              '--fill': paint === 'fill' ? color : 'none',
-              '--stroke-width': paint === 'fill' ? 0 : strokeWidth,
-            }"
+            :style="elementStyleVars(element)"
           >
             <EditElement :element="element" />
           </g>
@@ -2326,8 +2346,11 @@ const elementClass = (id: string): string => {
   fill: var(--fill, none);
   stroke: var(--stroke, var(--ink));
   stroke-width: var(--stroke-width, 2);
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  stroke-linecap: var(--linecap, round);
+  stroke-linejoin: var(--linejoin, round);
+  opacity: var(--opacity, 1);
+  stroke-opacity: var(--stroke-opacity, 1);
+  fill-opacity: var(--fill-opacity, 1);
   /* Unfilled objects are only clickable on their stroke, so stacked shapes
      that have no fill let clicks fall through to the layer below. */
   pointer-events: stroke;
@@ -2335,7 +2358,8 @@ const elementClass = (id: string): string => {
   cursor: inherit;
 }
 
-.is-filled .element {
+.is-filled .element,
+.element.has-fill {
   pointer-events: visiblePainted;
 }
 

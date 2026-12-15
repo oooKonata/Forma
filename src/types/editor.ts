@@ -10,6 +10,29 @@ export interface PathCommand {
   params: number[]
 }
 
+export type StrokeLinecap = 'butt' | 'round' | 'square'
+export type StrokeLinejoin = 'miter' | 'round' | 'bevel'
+
+/**
+ * Paint overrides that belong to a single element. Every field is optional:
+ * `undefined` inherits the document defaults derived from the icon's paint
+ * mode and stroke width. `'currentColor'` follows the icon colour, so imported
+ * single-colour artwork stays recolourable.
+ */
+export interface ElementStyle {
+  fill?: string
+  stroke?: string
+  strokeWidth?: number
+  strokeLinecap?: StrokeLinecap
+  strokeLinejoin?: StrokeLinejoin
+  /** 0–1; multiplied with the element's locked dimming on the canvas. */
+  opacity?: number
+  /** 0–1, applied to the stroke paint only. */
+  strokeOpacity?: number
+  /** 0–1, applied to the fill paint only. */
+  fillOpacity?: number
+}
+
 export interface PathElement {
   id: string
   kind: 'path'
@@ -18,6 +41,8 @@ export interface PathElement {
   hidden?: boolean
   /** Locked elements ignore canvas drags and resize handles. */
   locked?: boolean
+  /** Per-element paint overrides; omitted fields inherit the document style. */
+  style?: ElementStyle
   /**
    * Original `d` kept when the parser cannot model the path. It is rendered
    * verbatim so unsupported SVG syntax is visible instead of silently lost.
@@ -43,6 +68,8 @@ export interface CircleElement {
   hidden?: boolean
   /** Locked elements ignore canvas drags and resize handles. */
   locked?: boolean
+  /** Per-element paint overrides; omitted fields inherit the document style. */
+  style?: ElementStyle
 }
 
 /** Corner radii in visual order: top-left, top-right, bottom-right, bottom-left. */
@@ -61,6 +88,8 @@ export interface RectElement {
   hidden?: boolean
   /** Locked elements ignore canvas drags and resize handles. */
   locked?: boolean
+  /** Per-element paint overrides; omitted fields inherit the document style. */
+  style?: ElementStyle
 }
 
 export interface LineElement {
@@ -74,6 +103,8 @@ export interface LineElement {
   hidden?: boolean
   /** Locked elements ignore canvas drags and resize handles. */
   locked?: boolean
+  /** Per-element paint overrides; omitted fields inherit the document style. */
+  style?: ElementStyle
 }
 
 export type EditorElement =

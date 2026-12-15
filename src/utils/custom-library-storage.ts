@@ -24,6 +24,9 @@ export type StoredCustomIcon = {
   nodes: IconNode
   aliases: string[]
   paint: IconPaint
+  /** Per-icon paint overrides; absent = fall back to the app settings. */
+  color?: string
+  strokeWidth?: number
   /** `null` = the icon sits directly under the library's All, not in a category. */
   categoryId: CustomCategoryId | null
   libraryId: LibraryId
@@ -54,6 +57,16 @@ const isNodeArray = (value: unknown): value is IconNode =>
 
 const isPaint = (value: unknown): value is IconPaint =>
   value === 'stroke' || value === 'fill'
+
+const readColor = (value: unknown): string | undefined =>
+  typeof value === 'string' && value.trim() && value.length <= 64
+    ? value.trim()
+    : undefined
+
+const readStrokeWidth = (value: unknown): number | undefined =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 24
+    ? value
+    : undefined
 
 const isSource = (value: unknown): value is CustomIconSource =>
   isRecord(value) &&
@@ -158,6 +171,10 @@ const readIcons = (
         ? entry.aliases.filter((alias): alias is string => typeof alias === 'string')
         : [],
       paint: isPaint(entry.paint) ? entry.paint : 'stroke',
+      ...(readColor(entry.color) ? { color: readColor(entry.color) } : {}),
+      ...(readStrokeWidth(entry.strokeWidth) !== undefined
+        ? { strokeWidth: readStrokeWidth(entry.strokeWidth) }
+        : {}),
       categoryId: category?.id ?? null,
       libraryId,
       createdAt: typeof entry.createdAt === 'number' ? entry.createdAt : Date.now(),

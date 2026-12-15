@@ -80,6 +80,8 @@ const hydrate = (
     .toLowerCase(),
   custom: {
     paint: entry.paint,
+    color: entry.color,
+    strokeWidth: entry.strokeWidth,
     categoryId: entry.categoryId,
     libraryId: entry.libraryId,
     createdAt: entry.createdAt,
@@ -92,6 +94,8 @@ export type CustomIconInput = {
   name: string
   nodes: LibraryIcon['nodes']
   paint: IconPaint
+  color?: string
+  strokeWidth?: number
   categoryId: CustomCategoryId | null
   libraryId: LibraryId
   source: CustomIconSource
@@ -447,6 +451,8 @@ export const useLibraryStore = defineStore('library', () => {
       searchText: [name, categoryLabel].join(' ').toLowerCase(),
       custom: {
         paint: input.paint,
+        color: input.color,
+        strokeWidth: input.strokeWidth,
         categoryId,
         libraryId: category?.libraryId ?? libraryId,
         createdAt: Date.now(),
@@ -476,6 +482,8 @@ export const useLibraryStore = defineStore('library', () => {
       libraryId: LibraryId
       nodes?: LibraryIcon['nodes']
       paint?: IconPaint
+      color?: string
+      strokeWidth?: number
       source?: CustomIconSource
     },
   ): AddIconResult => {
@@ -524,6 +532,8 @@ export const useLibraryStore = defineStore('library', () => {
               categoryId: category?.id ?? null,
               libraryId,
               paint: input.paint ?? icon.custom.paint,
+              color: input.color ?? icon.custom.color,
+              strokeWidth: input.strokeWidth ?? icon.custom.strokeWidth,
               source: input.source ?? icon.custom.source,
             },
           }
@@ -679,6 +689,10 @@ export const useLibraryStore = defineStore('library', () => {
             nodes: icon.nodes,
             aliases: icon.aliases,
             paint: icon.custom.paint,
+            ...(icon.custom.color !== undefined ? { color: icon.custom.color } : {}),
+            ...(icon.custom.strokeWidth !== undefined
+              ? { strokeWidth: icon.custom.strokeWidth }
+              : {}),
             categoryId: icon.custom.categoryId,
             libraryId: icon.custom.libraryId,
             createdAt: icon.custom.createdAt,

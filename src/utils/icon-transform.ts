@@ -23,6 +23,7 @@ const pathFrom = (
   const path: PathElement = { id: element.id, kind: 'path', commands }
   if (element.hidden) path.hidden = true
   if (element.locked) path.locked = true
+  if (element.style) path.style = { ...element.style }
   return path
 }
 

@@ -50,7 +50,7 @@ const settleConfirm = (ok: boolean): void => {
 }
 
 const { customCategories, customLibraries } = storeToRefs(library)
-const { strokeWidth } = storeToRefs(settings)
+const { strokeWidth, color: settingsColor } = storeToRefs(settings)
 
 /** The route addresses icons by name, so look beyond the active library. */
 const icon = computed<LibraryIcon | undefined>(() => {
@@ -63,6 +63,10 @@ const icon = computed<LibraryIcon | undefined>(() => {
 })
 
 const paint = computed<IconPaint>(() => icon.value?.custom?.paint ?? 'stroke')
+const initialColor = computed(() => icon.value?.custom?.color ?? settingsColor.value)
+const initialStrokeWidth = computed(
+  () => icon.value?.custom?.strokeWidth ?? strokeWidth.value,
+)
 
 const ready = ref(false)
 const name = ref('')
@@ -158,6 +162,8 @@ const save = (payload: {
   categoryId: CustomCategoryId | null
   nodes: IconNode
   paint: IconPaint
+  color: string
+  strokeWidth: number
 }) => {
   const target = icon.value
   if (!target || saving.value) return
@@ -182,6 +188,8 @@ const save = (payload: {
       libraryId: payload.libraryId,
       nodes: payload.nodes,
       paint: payload.paint,
+      color: payload.color,
+      strokeWidth: payload.strokeWidth,
       source,
     })
     if (!result.ok) {
@@ -196,13 +204,15 @@ const save = (payload: {
       fileName: null,
       viewBox: '0 0 24 24',
       elements: payload.nodes.length,
-      strokeWidth: strokeWidth.value,
+      strokeWidth: payload.strokeWidth,
       bytes: 0,
     }
     const result = library.addCustomIcon({
       name: payload.name,
       nodes: payload.nodes,
       paint: payload.paint,
+      color: payload.color,
+      strokeWidth: payload.strokeWidth,
       categoryId: payload.categoryId,
       libraryId: payload.libraryId,
       source,
@@ -258,6 +268,8 @@ onBeforeUnmount(() => {
     :key="icon.name"
     :initial-nodes="icon.nodes"
     :paint="paint"
+    :initial-color="initialColor"
+    :initial-stroke-width="initialStrokeWidth"
     :initial-name="name"
     :initial-library-id="libraryId"
     :initial-category-id="categoryId"

@@ -1,4 +1,11 @@
 import type { EditorElement } from '@/types/editor'
+import type { IconPaint } from '@/types/icon'
+import {
+  readElementStyle,
+  styleAttributes,
+  substituteCurrentColor,
+  type StyleDefaults,
+} from '@/utils/element-style'
 import {
   RADII_DATA_ATTR,
   RECT_DATA_ATTR,
@@ -25,28 +32,78 @@ export function createElementId(prefix = 'e'): string {
 
 const num = formatNumber
 
+export interface ElementMarkupOptions {
+  defaults?: StyleDefaults
+  /** Concrete colour currentColor tokens resolve to in exported markup. */
+  color?: string
+}
+
+const markup = (tag: string, attrs: Record<string, string>): string => {
+  const parts = Object.entries(attrs)
+    .filter(([, value]) => value !== '')
+    .map(([key, value]) => `${key}="${value}"`)
+  return `<${tag} ${parts.join(' ')} />`
+}
+
 /** SVG markup for one element, shared by the canvas and the export panel. */
-export function elementToMarkup(element: EditorElement): string {
+export function elementToMarkup(
+  element: EditorElement,
+  options: ElementMarkupOptions = {},
+): string {
+  const defaults = options.defaults ?? { paint: 'stroke' as IconPaint, strokeWidth: 2 }
+  const color = options.color ?? 'currentColor'
+  const style = styleAttributes(element.style, defaults)
+  for (const key of Object.keys(style)) {
+    style[key] = substituteCurrentColor(style[key] ?? '', color)
+  }
+
   switch (element.kind) {
     case 'path': {
       const d = commandsToD(
         applyCornerRadii(element.commands, element.cornerRadii),
       )
-      return `<path d="${d}"${element.fillRule === 'evenodd' ? ' fill-rule="evenodd"' : ''} />`
+      return markup('path', {
+        d,
+        ...(element.fillRule === 'evenodd' ? { 'fill-rule': 'evenodd' } : {}),
+        ...style,
+      })
     }
     case 'circle':
-      return `<circle cx="${num(element.cx)}" cy="${num(element.cy)}" r="${num(element.r)}" />`
+      return markup('circle', {
+        cx: num(element.cx),
+        cy: num(element.cy),
+        r: num(element.r),
+        ...style,
+      })
     case 'rect': {
       const radii = rectRadii(element)
       if (rectHasUniformRadii(element)) {
         const rx = radii[0]
-        return `<rect x="${num(element.x)}" y="${num(element.y)}" width="${num(element.width)}" height="${num(element.height)}"${rx ? ` rx="${num(rx)}"` : ''} />`
+        return markup('rect', {
+          x: num(element.x),
+          y: num(element.y),
+          width: num(element.width),
+          height: num(element.height),
+          ...(rx ? { rx: num(rx) } : {}),
+          ...style,
+        })
       }
       const attrs = rectDataAttributes(element)
-      return `<path d="${commandsToD(rectToCommands(element))}" ${RECT_DATA_ATTR}="${attrs[RECT_DATA_ATTR]}" ${RADII_DATA_ATTR}="${attrs[RADII_DATA_ATTR]}" />`
+      return markup('path', {
+        d: commandsToD(rectToCommands(element)),
+        [RECT_DATA_ATTR]: attrs[RECT_DATA_ATTR],
+        [RADII_DATA_ATTR]: attrs[RADII_DATA_ATTR] ?? '',
+        ...style,
+      })
     }
     case 'line':
-      return `<line x1="${num(element.x1)}" y1="${num(element.y1)}" x2="${num(element.x2)}" y2="${num(element.y2)}" />`
+      return markup('line', {
+        x1: num(element.x1),
+        y1: num(element.y1),
+        x2: num(element.x2),
+        y2: num(element.y2),
+        ...style,
+      })
     default:
       return ''
   }
@@ -56,10 +113,13 @@ export function elementsToSvg(
   elements: EditorElement[],
   strokeWidth: number,
   color = 'currentColor',
+  paint: IconPaint = 'stroke',
 ): string {
+  const defaults: StyleDefaults = { paint, strokeWidth }
   const body = elements
-    .map((element) => `  ${elementToMarkup(element)}`)
+    .map((element) => `  ${elementToMarkup(element, { defaults, color })}`)
     .join('\n')
+  const filled = paint === 'fill'
 
   return [
     '<svg',
@@ -67,8 +127,8 @@ export function elementsToSvg(
     '  width="24"',
     '  height="24"',
     '  viewBox="0 0 24 24"',
-    '  fill="none"',
-    `  stroke="${color}"`,
+    `  fill="${filled ? color : 'none'}"`,
+    `  stroke="${filled ? 'none' : color}"`,
     `  stroke-width="${num(strokeWidth)}"`,
     '  stroke-linecap="round"',
     '  stroke-linejoin="round"',
@@ -132,6 +192,17 @@ export function parseSvgDocument(text: string): ParsedDocument {
     (node) => {
       const tag = node.tagName.toLowerCase()
       const id = createElementId()
+      const style = readElementStyle({
+        fill: node.getAttribute('fill') ?? undefined,
+        stroke: node.getAttribute('stroke') ?? undefined,
+        'stroke-width': node.getAttribute('stroke-width') ?? undefined,
+        'stroke-linecap': node.getAttribute('stroke-linecap') ?? undefined,
+        'stroke-linejoin': node.getAttribute('stroke-linejoin') ?? undefined,
+        opacity: node.getAttribute('opacity') ?? undefined,
+        'stroke-opacity': node.getAttribute('stroke-opacity') ?? undefined,
+        'fill-opacity': node.getAttribute('fill-opacity') ?? undefined,
+      })
+      const styleExtra = style ? { style } : {}
 
       if (tag === 'path') {
         const rect = rectFromData(
@@ -139,11 +210,11 @@ export function parseSvgDocument(text: string): ParsedDocument {
           node.getAttribute(RADII_DATA_ATTR),
         )
         if (rect) {
-          elements.push({ id, kind: 'rect', ...rect })
+          elements.push({ id, kind: 'rect', ...rect, ...styleExtra })
           return
         }
         const commands = parsePath(node.getAttribute('d') ?? '')
-        if (commands.length) elements.push({ id, kind: 'path', commands })
+        if (commands.length) elements.push({ id, kind: 'path', commands, ...styleExtra })
         return
       }
 
@@ -154,6 +225,7 @@ export function parseSvgDocument(text: string): ParsedDocument {
           cx: attr(node, 'cx'),
           cy: attr(node, 'cy'),
           r: attr(node, 'r', 1),
+          ...styleExtra,
         })
         return
       }
@@ -167,6 +239,7 @@ export function parseSvgDocument(text: string): ParsedDocument {
           width: attr(node, 'width', 1),
           height: attr(node, 'height', 1),
           radii: uniformRadii(attr(node, 'rx', attr(node, 'ry'))),
+          ...styleExtra,
         })
         return
       }
@@ -179,6 +252,7 @@ export function parseSvgDocument(text: string): ParsedDocument {
           y1: attr(node, 'y1'),
           x2: attr(node, 'x2'),
           y2: attr(node, 'y2'),
+          ...styleExtra,
         })
         return
       }
@@ -187,7 +261,7 @@ export function parseSvgDocument(text: string): ParsedDocument {
         node.getAttribute('points'),
         tag === 'polygon',
       )
-      if (commands.length) elements.push({ id, kind: 'path', commands })
+      if (commands.length) elements.push({ id, kind: 'path', commands, ...styleExtra })
     },
   )
 

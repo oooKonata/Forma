@@ -408,6 +408,7 @@ export const useEditStore = defineStore('edit', () => {
           { type: 'M', params: [target.x1, target.y1] },
           { type: 'L', params: [target.x2, target.y2] },
         ],
+        ...(target.style ? { style: { ...target.style } } : {}),
       }
       updateElement(target.id, next, false)
     } else if (target.kind === 'rect' || target.kind === 'circle') {
@@ -423,6 +424,7 @@ export const useEditStore = defineStore('edit', () => {
           id: target.id,
           kind: 'path',
           commands,
+          ...(target.style ? { style: { ...target.style } } : {}),
         },
         false,
       )
@@ -1550,6 +1552,7 @@ interface ElementBox {
       elements.value.filter((element) => !element.hidden),
       strokeWidth.value,
       color.value,
+      paint.value,
     ),
   )
 

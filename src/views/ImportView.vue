@@ -7,12 +7,14 @@ import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import { useToast } from '@/composables/useToast'
 import { useImportStore } from '@/stores/import'
 import { useLibraryStore } from '@/stores/library'
+import { useSettingsStore } from '@/stores/settings'
 import type { IconNode } from 'lucide'
 import type { CustomCategoryId, IconPaint, LibraryId } from '@/types/icon'
 
 const router = useRouter()
 const importer = useImportStore()
 const library = useLibraryStore()
+const settings = useSettingsStore()
 
 const { draft } = storeToRefs(importer)
 const { activeLibraryId } = storeToRefs(library)
@@ -79,6 +81,8 @@ const save = (payload: {
   categoryId: CustomCategoryId | null
   nodes: IconNode
   paint: IconPaint
+  color: string
+  strokeWidth: number
 }) => {
   const current = draft.value
   if (!current || saving.value) return
@@ -96,6 +100,8 @@ const save = (payload: {
     name: payload.name,
     nodes: payload.nodes,
     paint: payload.paint,
+    color: payload.color,
+    strokeWidth: payload.strokeWidth,
     categoryId: payload.categoryId,
     libraryId: payload.libraryId,
     source: { ...current.source, elements: payload.nodes.length },
@@ -127,6 +133,8 @@ onMounted(() => {
     :key="draft.suggestedName"
     :initial-nodes="draft.nodes"
     :paint="draft.paint"
+    :initial-color="settings.color"
+    :initial-stroke-width="draft.source.strokeWidth ?? settings.strokeWidth"
     :initial-name="draft.suggestedName"
     :initial-library-id="activeLibraryId"
     :warnings="draft.warnings"

@@ -40,6 +40,12 @@ const selectedCategoryLabel = computed(() => {
 
 /** Imported solid artwork is painted by fill, everything else by stroke. */
 const selectedPaint = computed(() => selectedIcon.value?.custom?.paint ?? 'stroke')
+const selectedColor = computed(
+  () => selectedIcon.value?.custom?.color ?? color.value,
+)
+const selectedStroke = computed(
+  () => selectedIcon.value?.custom?.strokeWidth ?? strokeWidth.value,
+)
 
 /** Opens the metadata editor; builtin artwork is copied on save. */
 const editIcon = (): void => {
@@ -239,8 +245,8 @@ onBeforeUnmount(() => {
         v-if="selectedIcon"
         :nodes="selectedIcon.nodes"
         :size="PREVIEW_SIZE"
-        :color="color"
-        :stroke-width="strokeWidth"
+        :color="selectedColor"
+        :stroke-width="selectedStroke"
         :paint="selectedPaint"
       />
     </div>

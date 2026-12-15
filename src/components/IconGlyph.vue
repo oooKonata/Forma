@@ -33,6 +33,7 @@ const elements = computed(() => props.nodes)
     :stroke-width="strokeWidth"
     stroke-linecap="round"
     stroke-linejoin="round"
+    :style="{ color }"
     aria-hidden="true"
     focusable="false"
   >

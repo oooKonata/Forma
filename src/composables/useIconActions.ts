@@ -18,11 +18,15 @@ export const useIconActions = (
 
     return {
       name: current.name,
-      svg: makeSvg(current.nodes, {
-        color: settings.color,
-        size: settings.size,
-        strokeWidth: settings.strokeWidth,
-      }),
+      svg: makeSvg(
+        current.nodes,
+        {
+          color: current.custom?.color ?? settings.color,
+          size: settings.size,
+          strokeWidth: current.custom?.strokeWidth ?? settings.strokeWidth,
+        },
+        current.custom?.paint ?? 'stroke',
+      ),
     }
   }
 

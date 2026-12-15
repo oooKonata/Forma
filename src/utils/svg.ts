@@ -1,5 +1,6 @@
 import type { IconNode } from 'lucide'
 import type { IconPaint } from '@/types/icon'
+import { substituteCurrentColor } from '@/utils/element-style'
 
 type SvgOptions = {
   color: string
@@ -23,35 +24,36 @@ export const makeSvg = (
     .map(([tag, attrs]) => {
       const attributes = Object.entries(attrs)
         .filter(([, value]) => value !== undefined)
-        .map(([key, value]) => `${key}="${escapeAttribute(value)}"`)
+        .map(([key, value]) => {
+          const resolved =
+            typeof value === 'string'
+              ? substituteCurrentColor(value, options.color)
+              : value
+          return `${key}="${escapeAttribute(resolved)}"`
+        })
         .join(' ')
 
       return `  <${tag}${attributes ? ` ${attributes}` : ''} />`
     })
     .join('\n')
 
-  // Filled artwork is painted by the root fill; line icons carry the stroke
-  // settings so the copied markup matches what the preview shows.
-  const rootAttributes =
+  // The root carries the document defaults; per-element attributes (e.g. a
+  // filled shape inside a line icon) override them on the child.
+  const rootAttributes = [
+    'xmlns="http://www.w3.org/2000/svg"',
+    `width="${options.size}"`,
+    `height="${options.size}"`,
+    'viewBox="0 0 24 24"',
     paint === 'fill'
-      ? [
-          'xmlns="http://www.w3.org/2000/svg"',
-          `width="${options.size}"`,
-          `height="${options.size}"`,
-          'viewBox="0 0 24 24"',
-          `fill="${escapeAttribute(options.color)}"`,
-        ]
-      : [
-          'xmlns="http://www.w3.org/2000/svg"',
-          `width="${options.size}"`,
-          `height="${options.size}"`,
-          'viewBox="0 0 24 24"',
-          'fill="none"',
-          `stroke="${escapeAttribute(options.color)}"`,
-          `stroke-width="${options.strokeWidth}"`,
-          'stroke-linecap="round"',
-          'stroke-linejoin="round"',
-        ]
+      ? `fill="${escapeAttribute(options.color)}"`
+      : 'fill="none"',
+    paint === 'fill'
+      ? 'stroke="none"'
+      : `stroke="${escapeAttribute(options.color)}"`,
+    `stroke-width="${options.strokeWidth}"`,
+    'stroke-linecap="round"',
+    'stroke-linejoin="round"',
+  ]
 
   return [
     '<svg',

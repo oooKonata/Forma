@@ -9,6 +9,7 @@ import EditCanvas from '@/components/edit/EditCanvas.vue'
 import EditToolbar from '@/components/edit/EditToolbar.vue'
 import ElementList from '@/components/icon-editor/ElementList.vue'
 import IconSizePreview from '@/components/icon-editor/IconSizePreview.vue'
+import ExportDialog from '@/components/icon-editor/ExportDialog.vue'
 import UiIcon from '@/components/UiIcon.vue'
 import {
   STROKE_MAX,
@@ -39,6 +40,9 @@ const props = withDefaults(
     initialName: string
     initialLibraryId: LibraryId
     initialCategoryId?: CustomCategoryId | null
+    /** Per-icon appearance; omitted = inherit the app settings. */
+    initialColor?: string
+    initialStrokeWidth?: number
     /** Import may target the shipped Lucide set; edit stays in user libraries. */
     allowBuiltinLibrary?: boolean
     warnings?: ImportWarning[]
@@ -68,6 +72,8 @@ const emit = defineEmits<{
       categoryId: CustomCategoryId | null
       nodes: IconNode
       paint: IconPaint
+      color: string
+      strokeWidth: number
     },
   ]
   cancel: []
@@ -654,6 +660,9 @@ type DirtyBaseline = {
   name: string
   libraryId: LibraryId
   categoryId: CustomCategoryId | null
+  paint: IconPaint
+  color: string
+  strokeWidth: number
 }
 
 const nodesSignature = (): string => JSON.stringify(nodes.value)
@@ -677,6 +686,9 @@ const dirty = computed(() => {
     name.value.trim() !== baseline.name ||
     libraryId.value !== baseline.libraryId ||
     (categoryId.value ?? null) !== baseline.categoryId ||
+    paint.value !== baseline.paint ||
+    color.value !== baseline.color ||
+    Math.abs(strokeWidth.value - baseline.strokeWidth) > 1e-6 ||
     nodesSignature() !== baseline.signature
   )
 })
@@ -687,6 +699,9 @@ const recaptureBaseline = (): void => {
     name: name.value.trim(),
     libraryId: libraryId.value,
     categoryId: categoryId.value ?? null,
+    paint: paint.value,
+    color: color.value,
+    strokeWidth: strokeWidth.value,
   }
 }
 
@@ -778,6 +793,12 @@ const commitCategory = () => {
   if (created) categoryId.value = created.id
 }
 
+const exportOpen = ref(false)
+
+const setPaint = (next: IconPaint) => {
+  editor.paint = next
+}
+
 const save = () => {
   if (!canSave.value) return
   emit('save', {
@@ -786,6 +807,8 @@ const save = () => {
     categoryId: categoryId.value,
     nodes: nodes.value,
     paint: editor.paint,
+    color: editor.color,
+    strokeWidth: editor.strokeWidth,
   })
 }
 
@@ -828,8 +851,8 @@ onMounted(() => {
     : null
 
   editor.load(nodesToElements(props.initialNodes), props.paint)
-  editor.color = settings.color
-  editor.strokeWidth = settings.strokeWidth
+  editor.color = props.initialColor ?? settings.color
+  editor.strokeWidth = props.initialStrokeWidth ?? settings.strokeWidth
   editor.setTool('select')
   editor.captureBaseline()
   // The page is clean until the user changes name, place or geometry.
@@ -994,6 +1017,32 @@ onBeforeUnmount(() => {
             >
               <UiIcon name="Trash" :size="14" :stroke-width="2" />
               <span>Delete point</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="field-head">
+            <span class="field-label">Paint</span>
+          </div>
+          <div class="paint-toggle" role="group" aria-label="Paint style">
+            <button
+              type="button"
+              class="paint-option"
+              :class="{ 'is-active': paint === 'stroke' }"
+              :aria-pressed="paint === 'stroke'"
+              @click="setPaint('stroke')"
+            >
+              Stroke
+            </button>
+            <button
+              type="button"
+              class="paint-option"
+              :class="{ 'is-active': paint === 'fill' }"
+              :aria-pressed="paint === 'fill'"
+              @click="setPaint('fill')"
+            >
+              Fill
             </button>
           </div>
         </div>
@@ -1408,6 +1457,13 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="form-actions">
+            <button
+              type="button"
+              class="ghost export-trigger"
+              @click="exportOpen = true"
+            >
+              Export
+            </button>
             <button type="button" class="ghost" @click="cancel">
               {{ cancelLabel }}
             </button>
@@ -1419,6 +1475,16 @@ onBeforeUnmount(() => {
       </form>
       <OverlayScrollbar :target="formViewport" />
     </aside>
+
+    <ExportDialog
+      :open="exportOpen"
+      :name="name.trim() || props.initialName"
+      :svg="editor.svgCode"
+      :nodes="nodes"
+      :paint="paint"
+      :stroke-width="strokeWidth"
+      @close="exportOpen = false"
+    />
   </section>
 </template>
 
@@ -2067,5 +2133,40 @@ onBeforeUnmount(() => {
 .form-actions .ghost,
 .form-actions .primary {
   width: 100%;
+}
+
+.paint-toggle {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper-raised);
+}
+
+.paint-option {
+  height: 30px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-family: var(--font-ui);
+  font-size: var(--text-small);
+  font-weight: 500;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.paint-option:hover {
+  color: var(--ink);
+}
+
+.paint-option.is-active {
+  background: var(--paper-card);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(27, 26, 22, 0.12);
 }
 </style>

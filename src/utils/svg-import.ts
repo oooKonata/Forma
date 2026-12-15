@@ -1,6 +1,12 @@
 import type { IconNode } from 'lucide'
 import type { ImportDraft, ImportResult, ImportWarning } from '@/types/import'
 import type { IconPaint } from '@/types/icon'
+import type { ElementStyle } from '@/types/editor'
+import {
+  defaultElementStyle,
+  styleToAttrs,
+  type StyleDefaults,
+} from '@/utils/element-style'
 import { commandsToD, parsePath } from '@/utils/svg-path'
 import {
   applyPoint,
@@ -67,7 +73,32 @@ type Projected =
     }
   | { kind: 'line'; x1: number; y1: number; x2: number; y2: number }
 
-type Shape = Projected & { fill: string | null; stroke: string | null }
+type Inherited = {
+  fill: string | null
+  stroke: string | null
+  fillRule: string | null
+  strokeWidth: number | null
+  strokeLinecap: string | null
+  strokeLinejoin: string | null
+  opacity: number
+  strokeOpacity: number
+  fillOpacity: number
+}
+
+type Shape = Projected & {
+  fill: string | null
+  stroke: string | null
+  /** Effective stroke width in artwork units (element transform applied). */
+  strokeWidth: number | null
+  strokeLinecap: string | null
+  strokeLinejoin: string | null
+  /** Cumulative opacity, 0–1. */
+  opacity: number
+  strokeOpacity: number
+  fillOpacity: number
+  /** Overrides relative to the document defaults, filled in after normalizing. */
+  style?: ElementStyle
+}
 
 type Bounds = { x: number; y: number; width: number; height: number }
 
@@ -107,6 +138,22 @@ const attribute = (
 
 const isVisiblePaint = (value: string | null): value is string =>
   !!value && value !== 'none' && value !== 'transparent'
+
+const parseWidth = (value: string | null): number | null => {
+  if (value === null || value === '') return null
+  const parsed = Number.parseFloat(String(value))
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null
+}
+
+const parseOpacity = (value: string | null, parent: number): number => {
+  if (value === null || value === '') return parent
+  const parsed = Number.parseFloat(String(value))
+  if (!Number.isFinite(parsed)) return parent
+  return parent * Math.min(1, Math.max(0, parsed))
+}
+
+const CAPS = new Set(['butt', 'round', 'square'])
+const JOINS = new Set(['miter', 'round', 'bevel'])
 
 const toAbsoluteSegments = (d: string): Segment[] => {
   const commands = parsePath(d)
@@ -503,20 +550,32 @@ const toElement = (shape: Shape): SVGElement => {
 }
 
 const scaleShape = (shape: Shape, matrix: Matrix): Shape => {
-  if (shape.kind === 'path') {
-    return { ...shape, segments: transformSegments(shape.segments, matrix) }
-  }
-
   const scale = matrix[0]
+  const strokeWidth =
+    shape.strokeWidth !== null ? shape.strokeWidth * scale : null
+  if (shape.kind === 'path') {
+    return {
+      ...shape,
+      segments: transformSegments(shape.segments, matrix),
+      strokeWidth,
+    }
+  }
 
   if (shape.kind === 'circle') {
     const [cx, cy] = applyPoint(matrix, shape.cx, shape.cy)
-    return { ...shape, cx, cy, r: shape.r * scale }
+    return { ...shape, cx, cy, r: shape.r * scale, strokeWidth }
   }
 
   if (shape.kind === 'ellipse') {
     const [cx, cy] = applyPoint(matrix, shape.cx, shape.cy)
-    return { ...shape, cx, cy, rx: shape.rx * scale, ry: shape.ry * scale }
+    return {
+      ...shape,
+      cx,
+      cy,
+      rx: shape.rx * scale,
+      ry: shape.ry * scale,
+      strokeWidth,
+    }
   }
 
   if (shape.kind === 'rect') {
@@ -528,16 +587,18 @@ const scaleShape = (shape: Shape, matrix: Matrix): Shape => {
       width: shape.width * scale,
       height: shape.height * scale,
       rx: shape.rx * scale,
+      strokeWidth,
     }
   }
 
   const [x1, y1] = applyPoint(matrix, shape.x1, shape.y1)
   const [x2, y2] = applyPoint(matrix, shape.x2, shape.y2)
-  return { ...shape, x1, y1, x2, y2 }
+  return { ...shape, x1, y1, x2, y2, strokeWidth }
 }
 
 const toNodes = (shapes: Shape[]): IconNode =>
   shapes.map((shape) => {
+    const style = styleToAttrs(shape.style)
     if (shape.kind === 'path') {
       const d = commandsToD(
         shape.segments.map((segment) => ({
@@ -547,18 +608,31 @@ const toNodes = (shapes: Shape[]): IconNode =>
       )
       return [
         'path',
-        { d, ...(shape.fillRule ? { 'fill-rule': shape.fillRule } : {}) },
+        {
+          d,
+          ...(shape.fillRule ? { 'fill-rule': shape.fillRule } : {}),
+          ...style,
+        },
       ] as IconNode[number]
     }
 
     if (shape.kind === 'circle') {
-      return ['circle', { cx: num(shape.cx), cy: num(shape.cy), r: num(shape.r) }] as IconNode[number]
+      return [
+        'circle',
+        { cx: num(shape.cx), cy: num(shape.cy), r: num(shape.r), ...style },
+      ] as IconNode[number]
     }
 
     if (shape.kind === 'ellipse') {
       return [
         'ellipse',
-        { cx: num(shape.cx), cy: num(shape.cy), rx: num(shape.rx), ry: num(shape.ry) },
+        {
+          cx: num(shape.cx),
+          cy: num(shape.cy),
+          rx: num(shape.rx),
+          ry: num(shape.ry),
+          ...style,
+        },
       ] as IconNode[number]
     }
 
@@ -571,13 +645,20 @@ const toNodes = (shapes: Shape[]): IconNode =>
           width: num(shape.width),
           height: num(shape.height),
           ...(shape.rx > 0 ? { rx: num(shape.rx) } : {}),
+          ...style,
         },
       ] as IconNode[number]
     }
 
     return [
       'line',
-      { x1: num(shape.x1), y1: num(shape.y1), x2: num(shape.x2), y2: num(shape.y2) },
+      {
+        x1: num(shape.x1),
+        y1: num(shape.y1),
+        x2: num(shape.x2),
+        y2: num(shape.y2),
+        ...style,
+      },
     ] as IconNode[number]
   })
 
@@ -640,7 +721,7 @@ const countWarnings = (
   if (flags.has('mixed-paint')) {
     warnings.push({
       code: 'mixed-paint',
-      message: 'The artwork mixes fills and strokes; it is imported as a line icon.',
+      message: 'The artwork mixes fills and strokes; each shape keeps its own paint.',
     })
   }
 
@@ -679,12 +760,13 @@ export const importSvg = (
   const flags = new Set<string>()
   let hasFill = false
   let hasStroke = false
-  let strokeWidth: number | null = null
+  let anyWidth: number | null = null
+  let strokedWidth: number | null = null
 
   const walk = (
     element: Element,
     parentMatrix: Matrix,
-    inherited: { fill: string | null; stroke: string | null; fillRule: string | null },
+    inherited: Inherited,
   ): void => {
     for (const child of Array.from(element.children)) {
       const tag = child.tagName.toLowerCase()
@@ -707,10 +789,26 @@ export const importSvg = (
 
       const style = readStyle(child)
       const ownMatrix = multiply(parentMatrix, parseTransform(child.getAttribute('transform')))
-      const paint = {
+      const ownWidth = parseWidth(attribute(child, 'stroke-width', null, style))
+      const paint: Inherited = {
         fill: attribute(child, 'fill', inherited.fill, style),
         stroke: attribute(child, 'stroke', inherited.stroke, style),
         fillRule: attribute(child, 'fill-rule', inherited.fillRule, style),
+        strokeWidth: ownWidth ?? inherited.strokeWidth,
+        strokeLinecap: attribute(child, 'stroke-linecap', inherited.strokeLinecap, style),
+        strokeLinejoin: attribute(child, 'stroke-linejoin', inherited.strokeLinejoin, style),
+        opacity: parseOpacity(
+          attribute(child, 'opacity', null, style),
+          inherited.opacity,
+        ),
+        strokeOpacity: parseOpacity(
+          attribute(child, 'stroke-opacity', null, style),
+          inherited.strokeOpacity,
+        ),
+        fillOpacity: parseOpacity(
+          attribute(child, 'fill-opacity', null, style),
+          inherited.fillOpacity,
+        ),
       }
 
       if (tag === 'g' || tag === 'svg' || tag === 'a') {
@@ -724,9 +822,6 @@ export const importSvg = (
         continue
       }
 
-      const width = Number.parseFloat(style['stroke-width'] ?? child.getAttribute('stroke-width') ?? '')
-      if (Number.isFinite(width) && width > 0) strokeWidth ??= width
-
       const projected = projectElement(child, ownMatrix)
       if (!projected) continue
 
@@ -735,10 +830,29 @@ export const importSvg = (
       if (isVisiblePaint(fill)) hasFill = true
       if (isVisiblePaint(stroke)) hasStroke = true
 
+      const determinant =
+        ownMatrix[0] * ownMatrix[3] - ownMatrix[1] * ownMatrix[2]
+      const strokeScale = Math.sqrt(Math.abs(determinant)) || 1
+      const rawWidth = paint.strokeWidth ?? 1
+      const effectiveWidth = rawWidth * strokeScale
+      if (Number.isFinite(effectiveWidth) && effectiveWidth > 0) {
+        anyWidth ??= effectiveWidth
+        if (isVisiblePaint(stroke)) strokedWidth ??= effectiveWidth
+      }
+
+      const cap = (paint.strokeLinecap ?? 'butt').toLowerCase()
+      const join = (paint.strokeLinejoin ?? 'miter').toLowerCase()
+
       shapes.push({
         ...projected,
-        fill: isVisiblePaint(fill) ? fill : null,
-        stroke: isVisiblePaint(stroke) ? stroke : null,
+        fill: isVisiblePaint(fill) ? fill.trim() : null,
+        stroke: isVisiblePaint(stroke) ? stroke.trim() : null,
+        strokeWidth: isVisiblePaint(stroke) ? effectiveWidth : null,
+        strokeLinecap: CAPS.has(cap) ? cap : 'butt',
+        strokeLinejoin: JOINS.has(join) ? join : 'miter',
+        opacity: paint.opacity,
+        strokeOpacity: paint.strokeOpacity,
+        fillOpacity: paint.fillOpacity,
         ...(projected.kind === 'path' && paint.fillRule
           ? { fillRule: paint.fillRule }
           : {}),
@@ -746,13 +860,26 @@ export const importSvg = (
     }
   }
 
+  const rootStyle = readStyle(root)
+  const rootStrokeWidth = parseWidth(
+    attribute(root, 'stroke-width', null, rootStyle),
+  )
   walk(
     root,
     parseTransform(root.getAttribute('transform')),
     {
-      fill: root.getAttribute('fill'),
-      stroke: root.getAttribute('stroke'),
-      fillRule: root.getAttribute('fill-rule'),
+      fill: attribute(root, 'fill', null, rootStyle),
+      stroke: attribute(root, 'stroke', null, rootStyle),
+      fillRule: attribute(root, 'fill-rule', null, rootStyle),
+      strokeWidth: rootStrokeWidth,
+      strokeLinecap: attribute(root, 'stroke-linecap', null, rootStyle),
+      strokeLinejoin: attribute(root, 'stroke-linejoin', null, rootStyle),
+      opacity: parseOpacity(attribute(root, 'opacity', null, rootStyle), 1),
+      strokeOpacity: parseOpacity(
+        attribute(root, 'stroke-opacity', null, rootStyle),
+        1,
+      ),
+      fillOpacity: parseOpacity(attribute(root, 'fill-opacity', null, rootStyle), 1),
     },
   )
 
@@ -784,6 +911,60 @@ export const importSvg = (
   if (hasFill && hasStroke) flags.add('mixed-paint')
   if (!hasFill && !hasStroke) flags.add('empty-fill')
 
+  // One visible colour follows the icon colour; multi-colour artwork keeps its
+  // literal paint values so the colours survive the round trip.
+  const colours = new Set<string>()
+  for (const shape of normalized) {
+    if (shape.fill) colours.add(shape.fill.toLowerCase())
+    if (shape.stroke) colours.add(shape.stroke.toLowerCase())
+  }
+  const singleColour = colours.size === 1 ? [...colours][0] ?? null : null
+  const token = (value: string | null): string | null => {
+    if (!value) return null
+    if (singleColour && value.toLowerCase() === singleColour) return 'currentColor'
+    return value
+  }
+
+  const docWidthRaw = rootStrokeWidth ?? strokedWidth ?? anyWidth
+  const docStrokeWidth =
+    docWidthRaw !== null ? round(docWidthRaw * scale) : null
+  const styleDefaults: StyleDefaults = {
+    paint,
+    strokeWidth: docStrokeWidth ?? 2,
+  }
+  const base = defaultElementStyle(styleDefaults)
+
+  for (const shape of normalized) {
+    const style: ElementStyle = {}
+    const fill = shape.fill ? token(shape.fill) ?? 'none' : 'none'
+    const stroke = shape.stroke ? token(shape.stroke) ?? 'none' : 'none'
+    if (fill !== base.fill) style.fill = fill
+    if (stroke !== base.stroke) style.stroke = stroke
+    const width = shape.strokeWidth ?? styleDefaults.strokeWidth
+    if (
+      shape.stroke &&
+      Math.abs(width - styleDefaults.strokeWidth) > 0.0005
+    ) {
+      style.strokeWidth = round(width)
+    }
+    if (shape.stroke && shape.strokeLinecap && shape.strokeLinecap !== base.strokeLinecap) {
+      style.strokeLinecap = shape.strokeLinecap as ElementStyle['strokeLinecap']
+    }
+    if (shape.stroke && shape.strokeLinejoin && shape.strokeLinejoin !== base.strokeLinejoin) {
+      style.strokeLinejoin = shape.strokeLinejoin as ElementStyle['strokeLinejoin']
+    }
+    if (shape.opacity < 1 - 0.0005) {
+      style.opacity = round(Math.min(1, Math.max(0, shape.opacity)))
+    }
+    if (shape.stroke && shape.strokeOpacity < 1 - 0.0005) {
+      style.strokeOpacity = round(Math.min(1, Math.max(0, shape.strokeOpacity)))
+    }
+    if (shape.fill && shape.fillOpacity < 1 - 0.0005) {
+      style.fillOpacity = round(Math.min(1, Math.max(0, shape.fillOpacity)))
+    }
+    shape.style = Object.keys(style).length ? style : undefined
+  }
+
   const draft: ImportDraft = {
     nodes: toNodes(normalized),
     paint,
@@ -793,7 +974,7 @@ export const importSvg = (
       fileName: options.fileName ?? null,
       viewBox,
       elements: normalized.length,
-      strokeWidth,
+      strokeWidth: docStrokeWidth,
       bytes: new TextEncoder().encode(markup).length,
     },
   }

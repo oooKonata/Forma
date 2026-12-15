@@ -4,6 +4,7 @@ import { storeToRefs } from 'pinia'
 import IconGlyph from '@/components/IconGlyph.vue'
 import { hideIconTooltip, showIconTooltip } from '@/composables/iconTooltip'
 import { useLibraryStore } from '@/stores/library'
+import { useSettingsStore } from '@/stores/settings'
 import type { LibraryIcon } from '@/types/icon'
 
 const props = defineProps<{
@@ -13,7 +14,16 @@ const props = defineProps<{
 }>()
 
 const library = useLibraryStore()
+const settings = useSettingsStore()
 const { selectedName } = storeToRefs(library)
+
+const iconPaint = computed(() => props.icon.custom?.paint ?? 'stroke')
+const iconColor = computed(
+  () => props.icon.custom?.color ?? settings.color,
+)
+const iconStroke = computed(
+  () => props.icon.custom?.strokeWidth ?? settings.strokeWidth,
+)
 
 const isSelected = computed(
   () => selectedName.value === props.icon.name,
@@ -47,9 +57,13 @@ const onFocus = (event: FocusEvent) => {
     <button
       type="button"
       class="tile"
+      :style="{
+        '--icon-color': iconColor,
+        '--icon-stroke': String(iconStroke),
+      }"
       :class="{
         'is-selected': isSelected,
-        'is-fill': icon.custom?.paint === 'fill',
+        'is-fill': iconPaint === 'fill',
         'is-custom': !!icon.custom,
         'is-new': isNew,
       }"
@@ -61,7 +75,12 @@ const onFocus = (event: FocusEvent) => {
       @focus="onFocus"
       @blur="hideIconTooltip"
     >
-      <IconGlyph :nodes="icon.nodes" />
+      <IconGlyph
+        :nodes="icon.nodes"
+        :color="iconColor"
+        :stroke-width="iconStroke"
+        :paint="iconPaint"
+      />
     </button>
   </li>
 </template>
