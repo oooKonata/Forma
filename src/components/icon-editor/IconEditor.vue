@@ -1044,7 +1044,6 @@ onBeforeUnmount(() => {
             >
               <UiIcon :name="action.icon" :size="16" :stroke-width="2" />
             </button>
-            <span class="row-divider" aria-hidden="true" />
             <button
               v-for="action in ALIGN_ACTIONS.slice(3)"
               :key="action.mode"
@@ -1057,7 +1056,6 @@ onBeforeUnmount(() => {
             >
               <UiIcon :name="action.icon" :size="16" :stroke-width="2" />
             </button>
-            <span class="row-divider" aria-hidden="true" />
             <button
               v-for="action in DISTRIBUTE_ACTIONS"
               :key="action.axis"
@@ -2521,21 +2519,9 @@ onBeforeUnmount(() => {
 
 .align-row .icon-button {
   flex: 1 1 0;
-  width: auto;
+  width: 32px;
   min-width: 0;
-  height: 24px;
-}
-
-.align-row .row-divider {
-  margin: 0 2px;
-}
-
-.row-divider {
-  flex: 0 0 auto;
-  width: 1px;
-  height: 12px;
-  margin: 0 4px;
-  background: var(--line);
+  height: 32px;
 }
 
 .icon-button {

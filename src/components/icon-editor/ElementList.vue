@@ -201,32 +201,21 @@ const toggleLocked = (element: EditorElement): void => {
 
 .layer-list__items {
   display: flex;
+  flex: 0 0 auto;
   flex-direction: column;
-  max-height: 176px;
   margin: 0;
   padding: 3px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--paper-card);
   list-style: none;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(27, 26, 22, 0.2) transparent;
 }
 
-.layer-list__items::-webkit-scrollbar {
-  width: 4px;
-}
-
-.layer-list__items::-webkit-scrollbar-thumb {
-  border-radius: 2px;
-  background: rgba(27, 26, 22, 0.18);
-}
-
-/* One flat row: no gaps, no border on the selected row — only a background. */
+/* One flat row: no gaps, no border on the selected row — only a background.
+   Rows keep their 32px height; the whole sidebar is the scroller. */
 .layer-row {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: 4px;
   height: 32px;
