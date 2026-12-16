@@ -65,12 +65,6 @@ interface MoveDrag {
   snapshotted: boolean
 }
 
-interface PanDrag {
-  kind: 'pan'
-  startClient: Point
-  startPan: Point
-}
-
 interface PenDrag {
   kind: 'pen'
   index: number
@@ -104,7 +98,6 @@ type Drag =
   | DrawDrag
   | MarqueeDrag
   | MoveDrag
-  | PanDrag
   | PenDrag
   | PointsResizeDrag
   | ResizeDrag
@@ -164,22 +157,11 @@ const VIEW_MIN = -VIEW_PAD
 const VIEW_SIZE = CANVAS + VIEW_PAD * 2
 const viewBox = `${VIEW_MIN} ${VIEW_MIN} ${VIEW_SIZE} ${VIEW_SIZE}`
 
-const ZOOM_MIN = 0.5
-const ZOOM_MAX = 8
-
-/** Viewport state: `pan` is in view units, `zoom` scales the whole artboard. */
-const zoom = ref(1)
-const pan = ref<Point>({ x: 0, y: 0 })
-/** Holding Space turns the next press into a pan instead of a pick. */
-const spaceDown = ref(false)
 /** Smart-snap indicator lines, hidden again when the drag ends. */
 const snapGuides = ref<{ x: number | null; y: number | null }>({
   x: null,
   y: null,
 })
-const viewportTransform = computed(
-  () => `translate(${pan.value.x} ${pan.value.y}) scale(${zoom.value})`,
-)
 const snapGuideMarks = computed(() => {
   const marks: Array<{ id: string; axis: 'x' | 'y'; value: number }> = []
   if (snapGuides.value.x !== null) {
@@ -201,20 +183,18 @@ const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 const toUnits = (event: PointerEvent | MouseEvent): Point => {
   const rect = svg.value?.getBoundingClientRect()
   if (!rect || !rect.width) return { x: 0, y: 0 }
-  // Inverse of the viewBox + pan/zoom transform below.
+  // Inverse of the fixed viewBox mapping below.
   const perUnit = rect.width / VIEW_SIZE
-  const viewX = (event.clientX - rect.left) / perUnit + VIEW_MIN
-  const viewY = (event.clientY - rect.top) / perUnit + VIEW_MIN
   return {
-    x: (viewX - pan.value.x) / zoom.value,
-    y: (viewY - pan.value.y) / zoom.value,
+    x: (event.clientX - rect.left) / perUnit + VIEW_MIN,
+    y: (event.clientY - rect.top) / perUnit + VIEW_MIN,
   }
 }
 
 const scale = computed(() => canvasScale.value)
 
-/** Screen pixels per canvas unit, pan/zoom included. */
-const screenZoom = computed(() => scale.value * zoom.value)
+/** Screen pixels per canvas unit; the viewport itself never pans or zooms. */
+const screenZoom = computed(() => scale.value)
 
 /** Converts a screen-pixel measurement into canvas units. */
 const screen = (pixels: number): number =>
@@ -225,8 +205,8 @@ const pixels = (units: number): number => units * screenZoom.value
 
 /** Artboard point to frame pixels, for the HTML chips layered over the SVG. */
 const toFrame = (point: Point): Point => ({
-  x: (pan.value.x + point.x * zoom.value - VIEW_MIN) * scale.value,
-  y: (pan.value.y + point.y * zoom.value - VIEW_MIN) * scale.value,
+  x: (point.x - VIEW_MIN) * scale.value,
+  y: (point.y - VIEW_MIN) * scale.value,
 })
 
 const snapPoint = (point: Point): Point => {
@@ -238,71 +218,6 @@ const snapPoint = (point: Point): Point => {
     y: clamp(snapValue(point.y), 0, CANVAS),
   }
 }
-
-/**
- * Keeps the artboard reachable: the visible window may leave at most the
- * surrounding padding empty on any side.
- */
-const clampPan = (value: Point): Point => {
-  const minX = VIEW_MIN + 2 - CANVAS * zoom.value
-  const minY = VIEW_MIN + 2 - CANVAS * zoom.value
-  const maxX = VIEW_MIN + VIEW_SIZE - 2
-  const maxY = VIEW_MIN + VIEW_SIZE - 2
-  return {
-    x: clamp(value.x, minX, maxX),
-    y: clamp(value.y, minY, maxY),
-  }
-}
-
-/**
- * Zooms around `focus` (artboard units) so the point under the cursor stays
- * put; without a focus point the artboard centre is kept.
- */
-const setZoom = (next: number, focus?: Point): void => {
-  const level = clamp(next, ZOOM_MIN, ZOOM_MAX)
-  if (level === zoom.value) return
-  const anchor = focus ?? { x: CANVAS / 2, y: CANVAS / 2 }
-  const view = {
-    x: pan.value.x + anchor.x * zoom.value,
-    y: pan.value.y + anchor.y * zoom.value,
-  }
-  zoom.value = level
-  pan.value = clampPan({
-    x: view.x - anchor.x * level,
-    y: view.y - anchor.y * level,
-  })
-}
-
-/** Resets zoom and pan so the whole artboard is centred again. */
-const fitView = (): void => {
-  zoom.value = 1
-  pan.value = { x: 0, y: 0 }
-}
-
-/** Zooms around the pointer, which stays over the same artboard spot. */
-const zoomAtPointer = (factor: number, event: PointerEvent | WheelEvent): void => {
-  setZoom(zoom.value * factor, toUnits(event))
-}
-
-const onWheel = (event: WheelEvent): void => {
-  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 300 : 1
-  const deltaX = event.deltaX * unit
-  const deltaY = event.deltaY * unit
-  if (event.ctrlKey || event.metaKey) {
-    zoomAtPointer(Math.exp(-deltaY * 0.002), event)
-    return
-  }
-  // `pan` lives in view units, which are scaled by `scale` alone, so wheel
-  // panning moves the artboard one pixel per wheel pixel at any zoom level.
-  const step = Math.max(scale.value, 0.01)
-  pan.value = clampPan({
-    x: pan.value.x - (event.shiftKey ? deltaY : deltaX) / step,
-    y: pan.value.y - (event.shiftKey ? 0 : deltaY) / step,
-  })
-}
-
-/** Display value of the zoom chip. */
-const zoomPercent = computed(() => `${Math.round(zoom.value * 100)}%`)
 
 const gridPath = computed(() => {
   const out: string[] = []
@@ -1169,16 +1084,6 @@ const onPointerDown = (event: PointerEvent): void => {
   // The stage owns the pointer, so it may own the keyboard shortcuts too.
   stage.value?.focus({ preventScroll: true })
   if (event.button !== 0) return
-  // Space turns the pointer into a pan, exactly like Figma's hand tool.
-  if (spaceDown.value) {
-    drag.value = {
-      kind: 'pan',
-      startClient: { x: event.clientX, y: event.clientY },
-      startPan: { ...pan.value },
-    }
-    capturePointer(event)
-    return
-  }
   const raw = toUnits(event)
   const point = snapPoint(raw)
 
@@ -1328,15 +1233,6 @@ const onPointerMove = (event: PointerEvent): void => {
   // window) must not leave the resize stuck under the cursor.
   if (current && event.pointerType === 'mouse' && event.buttons === 0) {
     finishDrag()
-    return
-  }
-
-  if (current?.kind === 'pan') {
-    const step = Math.max(scale.value, 0.01)
-    pan.value = clampPan({
-      x: current.startPan.x + (event.clientX - current.startClient.x) / step,
-      y: current.startPan.y + (event.clientY - current.startClient.y) / step,
-    })
     return
   }
 
@@ -1603,7 +1499,6 @@ const onWindowPointerEnd = (): void => {
 }
 
 const onWindowBlur = (): void => {
-  spaceDown.value = false
   if (drag.value) finishDrag()
 }
 
@@ -1805,10 +1700,6 @@ const cancelDrag = (): void => {
   if (snapshotted) store.undo()
 }
 
-const onKeyUp = (event: KeyboardEvent): void => {
-  if (event.code === 'Space') spaceDown.value = false
-}
-
 const TOOL_KEYS: Record<string, 'select' | 'pen' | 'line' | 'rect' | 'circle'> = {
   v: 'select',
   p: 'pen',
@@ -1840,13 +1731,6 @@ const onKeyDown = (event: KeyboardEvent): void => {
     return
   }
   if (meta) return
-
-  // Space is the temporary hand tool while the canvas has the focus.
-  if (event.code === 'Space') {
-    event.preventDefault()
-    spaceDown.value = true
-    return
-  }
 
   if (event.key === 'Escape') {
     // A running drag consumes Escape: cancel it and restore the pre-drag state.
@@ -1947,16 +1831,11 @@ const measure = (): void => {
   frameSize.value = { width: rect.width, height: rect.height }
 }
 
-/** Grab/grabbing wins while the hand tool is armed, otherwise hover cursors. */
-const canvasCursor = computed(() => {
-  if (drag.value?.kind === 'pan') return 'grabbing'
-  if (spaceDown.value) return 'grab'
-  return hoverCursor.value ?? undefined
-})
+/** Hover cursors; the viewport itself is fixed and never pans or zooms. */
+const canvasCursor = computed(() => hoverCursor.value ?? undefined)
 
 onMounted(() => {
   window.addEventListener('keydown', onKeyDown)
-  window.addEventListener('keyup', onKeyUp)
   window.addEventListener('pointerup', onWindowPointerEnd)
   window.addEventListener('pointercancel', onWindowPointerEnd)
   window.addEventListener('blur', onWindowBlur)
@@ -1967,7 +1846,6 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeyDown)
-  window.removeEventListener('keyup', onKeyUp)
   window.removeEventListener('pointerup', onWindowPointerEnd)
   window.removeEventListener('pointercancel', onWindowPointerEnd)
   window.removeEventListener('blur', onWindowBlur)
@@ -2032,7 +1910,6 @@ const elementClass = (id: string): string => {
     @pointercancel="onPointerUp"
     @pointerleave="onPointerLeave"
     @dblclick="onDoubleClick"
-    @wheel.prevent="onWheel"
     @contextmenu.prevent
   >
     <div class="canvas-frame">
@@ -2042,8 +1919,8 @@ const elementClass = (id: string): string => {
         :viewBox="viewBox"
         aria-label="Edit canvas, 24 by 24 units"
       >
-        <!-- Pan and zoom live here, so every child keeps working in units. -->
-        <g class="viewport" :transform="viewportTransform">
+        <!-- The viewport never pans or zooms: children always work in units. -->
+        <g class="viewport">
           <rect
             class="canvas-bg"
             :x="VIEW_MIN"
@@ -2288,11 +2165,6 @@ const elementClass = (id: string): string => {
         {{ sizeChipText }}
       </div>
 
-      <!-- Unobtrusive viewport read-out; the canvas itself stays the hero. -->
-      <div class="zoom-chip" @pointerdown.stop @dblclick.stop>
-        <span class="zoom-value">{{ zoomPercent }}</span>
-        <button type="button" class="zoom-fit" @click="fitView">Fit</button>
-      </div>
     </div>
   </div>
 </template>
@@ -2501,46 +2373,6 @@ const elementClass = (id: string): string => {
   line-height: 1.4;
   white-space: nowrap;
   pointer-events: none;
-}
-
-/* Viewport read-out: small, quiet, always above the artboard. */
-.zoom-chip {
-  position: absolute;
-  right: 8px;
-  bottom: 8px;
-  z-index: 4;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 4px 2px 8px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--paper-raised, #ffffff);
-  box-shadow: 0 1px 2px rgba(27, 26, 22, 0.08);
-  font-family: var(--font-ui);
-  font-size: 10px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.zoom-fit {
-  padding: 1px 5px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  font: inherit;
-  font-weight: 600;
-  color: var(--accent);
-  cursor: pointer;
-}
-
-.zoom-fit:hover {
-  background: rgba(13, 153, 255, 0.1);
-}
-
-.zoom-fit:focus-visible {
-  outline: 2px solid #0d99ff;
-  outline-offset: 1px;
 }
 
 /* Pink alignment guides appear only while a move is snapped. */
