@@ -694,6 +694,22 @@ const toggleCorners = () => {
   editor.setCornerFieldsVisible(!cornerFieldsVisible.value)
 }
 
+const appearanceDirty = computed<boolean>(
+  () =>
+    hasSelection.value &&
+    (!opacityAtBaseline.value ||
+      (canEditRadius.value && !cornerAtBaseline.value)),
+)
+
+const resetAppearance = (): void => {
+  if (hasSelection.value && !opacityAtBaseline.value) {
+    editor.setSelectionOpacity(1)
+  }
+  if (canEditRadius.value && !cornerAtBaseline.value) {
+    editor.resetRadii()
+  }
+}
+
 const ALIGN_ACTIONS = [
   { mode: 'left', label: 'Align left', icon: 'AlignStartVertical' },
   { mode: 'center-x', label: 'Align horizontal centers', icon: 'AlignCenterVertical' },
@@ -1298,22 +1314,20 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="panel-section">
-          <span class="section-title">Appearance</span>
+          <div class="field-head">
+            <span class="section-title">Appearance</span>
+            <button
+              type="button"
+              class="field-reset"
+              title="Reset opacity and corner radius to their original values"
+              v-if="appearanceDirty"
+              @click="resetAppearance"
+            >
+              Reset
+            </button>
+          </div>
 
-          <div class="field">
-            <div class="field-head">
-              <span class="field-label">Opacity</span>
-              <button
-                type="button"
-                class="field-reset"
-                title="Reset to the icon's original value"
-                v-if="hasSelection && !opacityAtBaseline"
-                @click="editor.setSelectionOpacity(1)"
-              >
-                Reset
-              </button>
-            </div>
-
+          <div class="appearance-grid" :class="{ 'with-toggle': selectionIsRect }">
             <label class="input-box" :class="{ 'is-disabled': !hasSelection }">
               <span class="field-leading">
                 <svg
@@ -1321,7 +1335,11 @@ onBeforeUnmount(() => {
                   viewBox="0 0 16 16"
                   aria-hidden="true"
                 >
-                  <circle cx="8" cy="8" r="6.5" />
+                  <rect x="2.5" y="2.5" width="11" height="11" rx="2.5" />
+                  <circle class="opacity-dot" cx="5.6" cy="7.6" r="0.85" />
+                  <circle class="opacity-dot" cx="8.2" cy="7.6" r="0.85" />
+                  <circle class="opacity-dot" cx="5.6" cy="10.2" r="0.85" />
+                  <circle class="opacity-dot" cx="8.2" cy="10.2" r="0.85" />
                 </svg>
               </span>
               <input
@@ -1344,115 +1362,96 @@ onBeforeUnmount(() => {
               />
               <span class="field-trailing">%</span>
             </label>
-          </div>
 
-          <div class="field" :title="cornerHint">
-            <div class="field-head">
-              <span class="field-label">Corner radius</span>
-              <button
-                type="button"
-                class="field-reset"
-                title="Reset to the icon's original value"
-                v-if="canEditRadius && !cornerAtBaseline"
-                @click="editor.resetRadii()"
-              >
-                Reset
-              </button>
-            </div>
-
-            <div class="corner-row">
-              <div class="corner-stack">
-                <label
-                  class="input-box"
-                  :class="{ 'is-disabled': !canEditRadius }"
-                >
-                  <span class="field-leading">
-                    <UiIcon
-                      name="Scan"
-                      :size="16"
-                      :stroke-width="2"
-                      class="control-mark corner-mark"
-                    />
-                  </span>
-                  <input
-                    class="field-number"
-                    :class="{ 'is-mixed': canEditRadius && cornerMixed }"
-                    type="text"
-                    inputmode="decimal" autocomplete="off"
-                    min="0"
-                    :max="10"
-                    step="1"
-                    :disabled="!canEditRadius"
-                    :placeholder="
-                      canEditRadius && cornerMixed ? '—' : '0'
-                    "
-                    :value="radiusFieldValue()"
-                    title="Corner radius"
-                    :aria-label="
-                      cornerMixed ? 'Corner radius (mixed)' : 'Corner radius'
-                    "
-                    @focus="beginNumberEdit"
-                    @input="setRadiusFromField"
-                    @blur="endNumberEdit($event, radiusFieldValue)"
-                    @keydown="onRadiusKeydown"
-                  />
-                </label>
-
-                <div
-                  v-if="selectionIsRect && cornerFieldsVisible"
-                  class="corner-grid"
-                >
-                  <label
-                    v-for="corner in CORNERS"
-                    :key="corner.index"
-                    class="input-box corner-field"
-                  >
-                    <span class="field-leading">
-                      <UiIcon
-                        :name="corner.icon"
-                        :size="16"
-                        :stroke-width="2"
-                        class="control-mark"
-                      />
-                    </span>
-                    <input
-                      class="field-number"
-                      type="text"
-                      inputmode="decimal" autocomplete="off"
-                      min="0"
-                      :max="10"
-                      step="1"
-                      :value="cornerValue(corner.index)"
-                      :title="`${corner.label} corner`"
-                      :aria-label="`${corner.label} corner radius`"
-                      @focus="beginNumberEdit"
-                      @input="setCornerFromField(corner.index, $event)"
-                      @blur="
-                        endNumberEdit($event, () => cornerValue(corner.index))
-                      "
-                      @keydown="onCornerKeydown(corner.index, $event)"
-                    />
-                  </label>
-                </div>
-              </div>
-
-              <button
-                v-if="selectionIsRect"
-                type="button"
-                class="corner-toggle"
-                :aria-pressed="cornerFieldsVisible"
-                :title="
-                  cornerFieldsVisible ? 'Uniform corners' : 'Individual corners'
-                "
-                aria-label="Toggle per-corner radius fields"
-                @click="toggleCorners"
-              >
+            <label
+              class="input-box"
+              :class="{ 'is-disabled': !canEditRadius }"
+              :title="cornerHint"
+            >
+              <span class="field-leading">
                 <UiIcon
-                  :name="cornerFieldsVisible ? 'Square' : 'Scan'"
+                  name="Scan"
                   :size="16"
                   :stroke-width="2"
+                  class="control-mark corner-mark"
                 />
-              </button>
+              </span>
+              <input
+                class="field-number"
+                :class="{ 'is-mixed': canEditRadius && cornerMixed }"
+                type="text"
+                inputmode="decimal" autocomplete="off"
+                min="0"
+                :max="10"
+                step="1"
+                :disabled="!canEditRadius"
+                :placeholder="
+                  canEditRadius && cornerMixed ? '—' : '0'
+                "
+                :value="radiusFieldValue()"
+                title="Corner radius"
+                :aria-label="
+                  cornerMixed ? 'Corner radius (mixed)' : 'Corner radius'
+                "
+                @focus="beginNumberEdit"
+                @input="setRadiusFromField"
+                @blur="endNumberEdit($event, radiusFieldValue)"
+                @keydown="onRadiusKeydown"
+              />
+            </label>
+
+            <button
+              v-if="selectionIsRect"
+              type="button"
+              class="corner-toggle"
+              :class="{ 'is-active': cornerFieldsVisible }"
+              :aria-pressed="cornerFieldsVisible"
+              :title="
+                cornerFieldsVisible ? 'Uniform corners' : 'Individual corners'
+              "
+              aria-label="Toggle per-corner radius fields"
+              @click="toggleCorners"
+            >
+              <UiIcon
+                :name="cornerFieldsVisible ? 'Square' : 'Scan'"
+                :size="16"
+                :stroke-width="2"
+              />
+            </button>
+
+            <div
+              v-if="selectionIsRect && cornerFieldsVisible"
+              class="corner-grid"
+            >
+              <label
+                v-for="corner in CORNERS"
+                :key="corner.index"
+                class="input-box corner-field"
+              >
+                <span class="field-leading">
+                  <UiIcon
+                    :name="corner.icon"
+                    :size="16"
+                    :stroke-width="2"
+                    class="control-mark"
+                  />
+                </span>
+                <input
+                  class="field-number"
+                  type="text"
+                  inputmode="decimal" autocomplete="off"
+                  min="0"
+                  :max="10"
+                  step="1"
+                  :value="cornerValue(corner.index)"
+                  :title="`${corner.label} corner`"
+                  :aria-label="`${corner.label} corner radius`"
+                  @focus="beginNumberEdit"
+                  @input="setCornerFromField(corner.index, $event)"
+                  @blur="endNumberEdit($event, () => cornerValue(corner.index))"
+                  @keydown="onCornerKeydown(corner.index, $event)"
+                />
+              </label>
             </div>
           </div>
         </div>
@@ -2012,9 +2011,10 @@ onBeforeUnmount(() => {
   stroke-width: 2;
 }
 
-/* The opacity circle reads as a partially-open ring. */
-.opacity-mark {
-  fill: rgba(27, 26, 22, 0.06);
+/* The opacity mark is a quiet dotted tile, like the reference inspector. */
+.opacity-mark .opacity-dot {
+  fill: var(--muted);
+  stroke: none;
 }
 
 .color-field {
@@ -2137,28 +2137,21 @@ onBeforeUnmount(() => {
   opacity: 0.45;
 }
 
-.corner-row {
-  display: flex;
-  align-items: flex-start;
+/* Opacity, corner radius and the split-corners toggle share one row; the
+   four corner fields sit under the two fields, aligned to their columns. */
+.appearance-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
-/* The linked field and the four corners stack in one column so the grid lines
-   up with the field above it rather than with the toggle. */
-.corner-stack {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-}
-
-.corner-stack .input-box {
-  width: 100%;
+.appearance-grid.with-toggle {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) 36px;
 }
 
 .corner-grid {
   display: grid;
+  grid-column: 1 / 3;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
@@ -2185,6 +2178,12 @@ onBeforeUnmount(() => {
 .corner-toggle:hover {
   border-color: var(--line-strong);
   background: var(--paper-raised);
+  color: var(--ink);
+}
+
+.corner-toggle.is-active {
+  border-color: var(--ink);
+  background: var(--hover-fill);
   color: var(--ink);
 }
 
