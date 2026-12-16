@@ -1882,6 +1882,8 @@ onBeforeUnmount(() => {
   flex: 0 0 auto;
   width: 16px;
   height: 16px;
+  /* 8px flex gap + 2px = 10px from the icon to the field text. */
+  margin-right: 2px;
   place-items: center;
   border-radius: 4px;
 }
@@ -1905,7 +1907,8 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
   height: 36px;
-  padding: 0 11px;
+  /* 11px inset to the leading mark: 1px border + 10px padding. */
+  padding: 0 11px 0 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--paper-card);
@@ -1994,7 +1997,7 @@ onBeforeUnmount(() => {
 .input-prefix {
   color: var(--muted);
   font-family: var(--font-ui);
-  font-size: var(--text-body);
+  font-size: 16px;
   line-height: 1;
 }
 
