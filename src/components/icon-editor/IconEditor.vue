@@ -1072,7 +1072,9 @@ onBeforeUnmount(() => {
 
           <div class="size-row">
             <label class="input-box" :class="{ 'is-disabled': !hasSelection }">
-              <span class="input-prefix" aria-hidden="true">X</span>
+              <div class="field-leading">
+                <span class="input-prefix" aria-hidden="true">X</span>
+              </div>
               <input
                 class="field-number"
                 type="text"
@@ -1090,7 +1092,9 @@ onBeforeUnmount(() => {
               />
             </label>
             <label class="input-box" :class="{ 'is-disabled': !hasSelection }">
-              <span class="input-prefix" aria-hidden="true">Y</span>
+              <div class="field-leading">
+                <span class="input-prefix" aria-hidden="true">Y</span>
+              </div>
               <input
                 class="field-number"
                 type="text"
@@ -1172,7 +1176,9 @@ onBeforeUnmount(() => {
               class="input-box"
               :class="{ 'is-disabled': !editor.selectedPoints.length }"
             >
-              <span class="input-prefix" aria-hidden="true">X</span>
+              <div class="field-leading">
+                <span class="input-prefix" aria-hidden="true">X</span>
+              </div>
               <input
                 class="field-number"
                 type="text"
@@ -1193,7 +1199,9 @@ onBeforeUnmount(() => {
               class="input-box"
               :class="{ 'is-disabled': !editor.selectedPoints.length }"
             >
-              <span class="input-prefix" aria-hidden="true">Y</span>
+              <div class="field-leading">
+                <span class="input-prefix" aria-hidden="true">Y</span>
+              </div>
               <input
                 class="field-number"
                 type="text"
@@ -1257,7 +1265,9 @@ onBeforeUnmount(() => {
 
           <div class="size-row is-layout">
             <label class="input-box" :class="{ 'is-disabled': !hasSelection }">
-              <span class="input-prefix" aria-hidden="true">W</span>
+              <div class="field-leading">
+                <span class="input-prefix" aria-hidden="true">W</span>
+              </div>
               <input
                 class="field-number"
                 type="text"
@@ -1276,7 +1286,9 @@ onBeforeUnmount(() => {
               />
             </label>
             <label class="input-box" :class="{ 'is-disabled': !hasSelection }">
-              <span class="input-prefix" aria-hidden="true">H</span>
+              <div class="field-leading">
+                <span class="input-prefix" aria-hidden="true">H</span>
+              </div>
               <input
                 class="field-number"
                 type="text"
