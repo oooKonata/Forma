@@ -260,7 +260,6 @@ const categoryInput = ref<HTMLInputElement | null>(null)
 
 /** Each column owns its scroller so an overlay thumb can sit on its edge. */
 const propertiesViewport = ref<HTMLElement | null>(null)
-const stageViewport = ref<HTMLElement | null>(null)
 const formViewport = ref<HTMLElement | null>(null)
 
 /** Fill / stroke paint wells: swatch, hex text and channel opacity. */
@@ -1327,7 +1326,7 @@ onBeforeUnmount(() => {
             </button>
           </div>
 
-          <div class="appearance-grid" :class="{ 'with-toggle': selectionIsRect }">
+          <div class="appearance-grid with-toggle">
             <label class="input-box" :class="{ 'is-disabled': !hasSelection }">
               <span class="field-leading">
                 <svg
@@ -1401,19 +1400,21 @@ onBeforeUnmount(() => {
             </label>
 
             <button
-              v-if="selectionIsRect"
               type="button"
               class="corner-toggle"
-              :class="{ 'is-active': cornerFieldsVisible }"
-              :aria-pressed="cornerFieldsVisible"
+              :class="{ 'is-active': cornerFieldsVisible && selectionIsRect }"
+              :aria-pressed="cornerFieldsVisible && selectionIsRect"
+              :disabled="!selectionIsRect"
               :title="
-                cornerFieldsVisible ? 'Uniform corners' : 'Individual corners'
+                cornerFieldsVisible && selectionIsRect
+                  ? 'Uniform corners'
+                  : 'Individual corners'
               "
               aria-label="Toggle per-corner radius fields"
               @click="toggleCorners"
             >
               <UiIcon
-                :name="cornerFieldsVisible ? 'Square' : 'Scan'"
+                :name="cornerFieldsVisible && selectionIsRect ? 'Square' : 'Scan'"
                 :size="16"
                 :stroke-width="2"
               />
@@ -1634,13 +1635,14 @@ onBeforeUnmount(() => {
     </aside>
 
     <section class="editor-stage" aria-label="Canvas">
-      <div ref="stageViewport" class="editor-stage__scroll scroll-viewport">
+      <div class="editor-stage__scroll">
         <div class="stage-stack">
-          <EditCanvas @request-close="cancel" />
+          <div class="canvas-slot">
+            <EditCanvas @request-close="cancel" />
+          </div>
           <EditToolbar :show-props="false" />
         </div>
       </div>
-      <OverlayScrollbar :target="stageViewport" />
     </section>
 
     <aside class="editor-column editor-save" aria-label="Save">
@@ -2187,6 +2189,15 @@ onBeforeUnmount(() => {
   color: var(--ink);
 }
 
+.corner-toggle:disabled,
+.corner-toggle:disabled:hover {
+  border-color: var(--line);
+  background: var(--paper-card);
+  color: var(--muted);
+  cursor: default;
+  opacity: 0.4;
+}
+
 /* The viewport owns the gutter: 24px on the top and left only. Its gap is
    zero because the warnings and the footer space themselves with margins. */
 .editor-save .editor-column__scroll {
@@ -2263,18 +2274,37 @@ onBeforeUnmount(() => {
   flex-direction: column;
   min-height: 0;
   padding: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  overflow: hidden;
 }
 
 /* The stage's 24px frame; the canvas and toolbar fill whatever is left. */
 .stage-stack {
   display: flex;
-  flex: 0 0 auto;
+  flex: 1;
   flex-direction: column;
   gap: 16px;
   width: 100%;
+  min-height: 0;
   padding: 24px 24px 0;
+}
+
+/* The canvas is fixed in view: it squares to the space the toolbar leaves,
+   so neither the canvas nor the stage ever scrolls internally. */
+.canvas-slot {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  place-items: center;
+  container-type: size;
+}
+
+.canvas-slot :deep(.edit-canvas) {
+  width: min(100cqw, 100cqh);
+  height: auto;
+  aspect-ratio: 1;
+  max-width: 100%;
+  max-height: 100%;
 }
 
 .save-form {
