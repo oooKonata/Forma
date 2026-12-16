@@ -285,7 +285,9 @@ const toggleLocked = (element: EditorElement): void => {
 /* Actions appear on hover/focus, like the inspector's Reset links. */
 .layer-row:hover .layer-row__actions,
 .layer-row:focus-within .layer-row__actions,
-.layer-row.is-active .layer-row__actions {
+.layer-row.is-active .layer-row__actions,
+.layer-row.is-hidden .layer-row__actions,
+.layer-row.is-locked .layer-row__actions {
   opacity: 1;
 }
 
@@ -311,7 +313,7 @@ const toggleLocked = (element: EditorElement): void => {
 }
 
 .layer-row__action.is-on {
-  color: var(--accent);
+  color: var(--ink);
 }
 
 .layer-row__action:disabled {

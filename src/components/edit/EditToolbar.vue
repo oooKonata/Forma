@@ -431,7 +431,7 @@ const display = (value: number): string =>
 
 .divider {
   width: 1px;
-  height: 16px;
+  height: 12px;
   margin: 0 4px;
   background: var(--line);
 }

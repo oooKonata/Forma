@@ -195,6 +195,8 @@ const clampValue = (value: number, min?: number, max?: number): number => {
 type NumberFieldOptions = {
   /** Semantic arrow step for this field (0.5 position/size, 1 radius, .25 stroke). */
   step: number
+  /** Shift+arrow step; defaults to twice the base step. */
+  shiftStep?: number
   min?: number
   max?: number
   revert: () => string
@@ -239,7 +241,7 @@ const onNumberFieldKeydown = (
   const step = event.altKey
     ? Math.min(0.1, options.step)
     : event.shiftKey
-      ? options.step * 2
+      ? (options.shiftStep ?? options.step * 2)
       : options.step
   const delta = event.key === 'ArrowUp' ? step : -step
   const next = clampValue(base + delta, options.min, options.max)
@@ -357,6 +359,7 @@ const setStrokeOpacityFromField = (event: Event): void => {
 const onFillOpacityKeydown = (event: KeyboardEvent): void => {
   onNumberFieldKeydown(event, {
     step: 1,
+    shiftStep: 10,
     min: 0,
     max: 100,
     revert: fillOpacityFieldValue,
@@ -369,6 +372,7 @@ const onFillOpacityKeydown = (event: KeyboardEvent): void => {
 const onStrokeOpacityKeydown = (event: KeyboardEvent): void => {
   onNumberFieldKeydown(event, {
     step: 1,
+    shiftStep: 10,
     min: 0,
     max: 100,
     revert: strokeOpacityFieldValue,
@@ -2494,10 +2498,10 @@ onBeforeUnmount(() => {
 .section-title {
   display: block;
   min-height: 16px;
-  color: var(--ink);
+  color: var(--muted);
   font-family: var(--font-ui);
   font-size: var(--text-small);
-  font-weight: 600;
+  font-weight: 400;
   line-height: 16px;
 }
 
@@ -2516,7 +2520,9 @@ onBeforeUnmount(() => {
 }
 
 .align-row .icon-button {
-  width: 24px;
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
   height: 24px;
 }
 
@@ -2527,7 +2533,7 @@ onBeforeUnmount(() => {
 .row-divider {
   flex: 0 0 auto;
   width: 1px;
-  height: 16px;
+  height: 12px;
   margin: 0 4px;
   background: var(--line);
 }

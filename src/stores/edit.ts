@@ -260,8 +260,8 @@ export const useEditStore = defineStore('edit', () => {
   ): void => {
     elements.value = clone(next)
     paint.value = nextPaint
-    selectedId.value = elements.value[0]?.id ?? null
-    selectedIds.value = elements.value[0]?.id ? [elements.value[0]!.id] : []
+    selectedId.value = null
+    selectedIds.value = []
     selectedAnchorId.value = null
     selectedAnchorIds.value = []
     vectorEditId.value = null
