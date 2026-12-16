@@ -11,7 +11,6 @@ import type {
   PathCommand,
   PathElement,
   RectElement,
-  RectRadii,
 } from '@/types/editor'
 import { RECT_RADIUS_MAX, clampRectRadii, rectRadii } from '@/utils/rect-path'
 import { resolveElementStyle, substituteCurrentColor } from '@/utils/element-style'
@@ -851,9 +850,10 @@ const applyAnchorDrag = (
           (pointer.y - anchor.y) * direction.y) /
           2
       const limit = Math.min(RECT_RADIUS_MAX, next.width / 2, next.height / 2)
-      const radii = [...next.radii] as RectRadii
-      radii[anchor.corner] = clamp(Math.round(raw * 2) / 2, 0, limit)
-      next.radii = radii
+      // Dragging any corner handle adjusts all four corners together by
+      // default; individual corners are edited through the inspector fields.
+      const radius = clamp(Math.round(raw * 2) / 2, 0, limit)
+      next.radii = [radius, radius, radius, radius]
       return next
     }
 
@@ -1164,8 +1164,6 @@ const onPointerDown = (event: PointerEvent): void => {
         store.selectAnchor(anchor.id)
       }
     }
-    // Touching a corner handle reveals the per-corner fields, like Figma.
-    if (anchor.kind === 'radius') store.setCornerFieldsVisible(true)
     if (vectorEditing.value) hoverCursor.value = POINT_CURSOR
     drag.value = {
       kind: 'anchor',
