@@ -96,7 +96,11 @@ const toggleLocked = (element: EditorElement): void => {
           @click="selectRow($event, row.element.id)"
         >
           <span class="layer-row__glyph" aria-hidden="true">
-            <UiIcon :name="KIND_META[row.element.kind].icon" :size="14" />
+            <UiIcon
+              :name="KIND_META[row.element.kind].icon"
+              :size="14"
+              :stroke-width="2"
+            />
           </span>
           <span class="layer-row__label">{{ row.label }}</span>
         </button>
@@ -110,7 +114,7 @@ const toggleLocked = (element: EditorElement): void => {
             :aria-label="`Bring ${row.label} forward`"
             @click="moveRow(row.element.id, 'up')"
           >
-            <UiIcon name="ChevronUp" :size="14" />
+            <UiIcon name="ChevronUp" :size="14" :stroke-width="2" />
           </button>
           <button
             type="button"
@@ -120,7 +124,7 @@ const toggleLocked = (element: EditorElement): void => {
             :aria-label="`Send ${row.label} backward`"
             @click="moveRow(row.element.id, 'down')"
           >
-            <UiIcon name="ChevronDown" :size="14" />
+            <UiIcon name="ChevronDown" :size="14" :stroke-width="2" />
           </button>
           <button
             type="button"
@@ -131,7 +135,11 @@ const toggleLocked = (element: EditorElement): void => {
             :aria-pressed="!row.hidden"
             @click="toggleHidden(row.element)"
           >
-            <UiIcon :name="row.hidden ? 'EyeOff' : 'Eye'" :size="14" />
+            <UiIcon
+              :name="row.hidden ? 'EyeClosed' : 'Eye'"
+              :size="14"
+              :stroke-width="2"
+            />
           </button>
           <button
             type="button"
@@ -142,7 +150,11 @@ const toggleLocked = (element: EditorElement): void => {
             :aria-pressed="row.locked"
             @click="toggleLocked(row.element)"
           >
-            <UiIcon :name="row.locked ? 'Lock' : 'LockOpen'" :size="14" />
+            <UiIcon
+              :name="row.locked ? 'Lock' : 'LockOpen'"
+              :size="14"
+              :stroke-width="2"
+            />
           </button>
         </span>
       </li>
@@ -192,7 +204,7 @@ const toggleLocked = (element: EditorElement): void => {
   flex-direction: column;
   max-height: 176px;
   margin: 0;
-  padding: 4px;
+  padding: 3px;
   overflow-y: auto;
   overscroll-behavior: contain;
   border: 1px solid var(--line);
@@ -218,7 +230,7 @@ const toggleLocked = (element: EditorElement): void => {
   align-items: center;
   gap: 4px;
   height: 32px;
-  padding: 0 2px 0 4px;
+  padding: 0 8px;
   border-radius: 6px;
   transition: background-color 120ms ease;
 }
@@ -278,47 +290,46 @@ const toggleLocked = (element: EditorElement): void => {
   flex: 0 0 auto;
   align-items: center;
   gap: 0;
-  opacity: 0;
-  transition: opacity 120ms ease;
 }
 
-/* Actions appear on hover/focus, like the inspector's Reset links. */
-.layer-row:hover .layer-row__actions,
-.layer-row:focus-within .layer-row__actions,
-.layer-row.is-active .layer-row__actions,
-.layer-row.is-hidden .layer-row__actions,
-.layer-row.is-locked .layer-row__actions {
-  opacity: 1;
-}
-
+/* Row actions stay hidden until the row is hovered or focused; the persistent
+   state icons (hidden eye, lock) are the only exception via .is-on. */
 .layer-row__action {
   display: grid;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   place-items: center;
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: var(--muted);
+  color: var(--ink);
   cursor: pointer;
+  opacity: 0;
   transition:
     background-color 120ms ease,
-    color 120ms ease;
+    color 120ms ease,
+    opacity 120ms ease;
+}
+
+.layer-row:hover .layer-row__action,
+.layer-row:focus-within .layer-row__action {
+  opacity: 1;
 }
 
 .layer-row__action:hover:not(:disabled) {
-  background: var(--paper-raised);
+  background: rgba(27, 26, 22, 0.07);
   color: var(--ink);
 }
 
 .layer-row__action.is-on {
+  opacity: 1;
   color: var(--ink);
 }
 
 .layer-row__action:disabled {
+  color: var(--line-strong);
   cursor: default;
-  opacity: 0.25;
 }
 
 .layer-list__empty {
