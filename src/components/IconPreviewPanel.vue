@@ -158,13 +158,7 @@ const confirmOpen = ref(false)
 const deleteIcon = (): void => {
   const name = selectedIcon.value?.name
   if (!name || !canDelete.value) return
-
-  if (doomedLibrary.value) {
-    confirmOpen.value = true
-    return
-  }
-
-  library.deleteCustomIcon(name)
+  confirmOpen.value = true
 }
 
 const confirmDelete = (): void => {
@@ -380,7 +374,7 @@ onBeforeUnmount(() => {
       :body="
         doomedLibrary
           ? `This is the last icon in “${doomedLibrary.label}”, so the library will be deleted as well.`
-          : ''
+          : 'This icon will be permanently deleted.'
       "
       confirm-label="Delete"
       @confirm="confirmDelete"

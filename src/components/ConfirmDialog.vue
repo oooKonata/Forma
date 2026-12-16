@@ -97,7 +97,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   width: min(380px, 100%);
-  gap: 24px;
+  gap: 20px;
   padding: 24px;
   /* No border: the dialog sits on a dimmed backdrop, the shadow is enough. */
   border: 0;
