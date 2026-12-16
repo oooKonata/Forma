@@ -2513,15 +2513,25 @@ onBeforeUnmount(() => {
 
 /* Eight align + distribute buttons share one row: tighter cells keep the
    whole set inside the sidebar without wrapping. */
-.align-row {
+.align-row,
+.transform-row {
   gap: 0;
 }
 
-.align-row .icon-button {
+.align-row .icon-button,
+.transform-row .icon-button {
   flex: 1 1 0;
   width: 32px;
   min-width: 0;
   height: 32px;
+}
+
+.transform-row {
+  justify-content: flex-start;
+}
+
+.transform-row .icon-button {
+  flex: 0 0 32px;
 }
 
 .icon-button {
