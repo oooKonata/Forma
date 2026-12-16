@@ -2277,34 +2277,35 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 
-/* The stage's 24px frame; the canvas and toolbar fill whatever is left. */
+/* The stage's 24px frame; the canvas and toolbar stay top-aligned and never
+   stretch to fill a tall window. */
 .stage-stack {
   display: flex;
   flex: 1;
   flex-direction: column;
+  align-items: flex-start;
   gap: 16px;
   width: 100%;
   min-height: 0;
   padding: 24px 24px 0;
-}
-
-/* The canvas is fixed in view: it squares to the space the toolbar leaves,
-   so neither the canvas nor the stage ever scrolls internally. */
-.canvas-slot {
-  display: grid;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  place-items: center;
   container-type: size;
 }
 
-.canvas-slot :deep(.edit-canvas) {
-  width: min(100cqw, 100cqh);
-  height: auto;
+/* canvas-slot hugs the editing area itself: a square as large as the stage
+   allows, top-aligned, with the toolbar right underneath it. */
+.canvas-slot {
+  flex: 0 0 auto;
+  align-self: center;
+  width: min(100cqw, max(0px, calc(100cqh - 16px - 56px)));
   aspect-ratio: 1;
-  max-width: 100%;
-  max-height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.canvas-slot :deep(.edit-canvas) {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: 1;
 }
 
 .save-form {
