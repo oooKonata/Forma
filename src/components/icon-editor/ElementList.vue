@@ -230,7 +230,7 @@ const toggleLocked = (element: EditorElement): void => {
   align-items: center;
   gap: 4px;
   height: 32px;
-  padding: 0 8px;
+  padding: 0 4px;
   border-radius: 6px;
   transition: background-color 120ms ease;
 }
@@ -252,7 +252,7 @@ const toggleLocked = (element: EditorElement): void => {
   display: flex;
   flex: 1;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
   height: 100%;
   padding: 0;
@@ -273,8 +273,8 @@ const toggleLocked = (element: EditorElement): void => {
 .layer-row__glyph {
   display: grid;
   flex: 0 0 auto;
-  width: 16px;
-  height: 16px;
+  width: 24px;
+  height: 24px;
   place-items: center;
   color: var(--muted);
 }
