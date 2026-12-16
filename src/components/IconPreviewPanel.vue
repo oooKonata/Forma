@@ -40,8 +40,23 @@ const selectedCategoryLabel = computed(() => {
 
 /** Imported solid artwork is painted by fill, everything else by stroke. */
 const selectedPaint = computed(() => selectedIcon.value?.custom?.paint ?? 'stroke')
-const selectedColor = computed(
-  () => selectedIcon.value?.custom?.color ?? color.value,
+const selectedFillColor = computed(
+  () =>
+    selectedIcon.value?.custom?.fillColor ??
+    selectedIcon.value?.custom?.strokeColor ??
+    color.value,
+)
+const selectedStrokeColor = computed(
+  () =>
+    selectedIcon.value?.custom?.strokeColor ??
+    selectedIcon.value?.custom?.fillColor ??
+    color.value,
+)
+const selectedFillOpacity = computed(
+  () => selectedIcon.value?.custom?.fillOpacity ?? 1,
+)
+const selectedStrokeOpacity = computed(
+  () => selectedIcon.value?.custom?.strokeOpacity ?? 1,
 )
 const selectedStroke = computed(
   () => selectedIcon.value?.custom?.strokeWidth ?? strokeWidth.value,
@@ -245,9 +260,13 @@ onBeforeUnmount(() => {
         v-if="selectedIcon"
         :nodes="selectedIcon.nodes"
         :size="PREVIEW_SIZE"
-        :color="selectedColor"
+        :color="selectedStrokeColor"
         :stroke-width="selectedStroke"
         :paint="selectedPaint"
+        :fill-color="selectedFillColor"
+        :stroke-color="selectedStrokeColor"
+        :fill-opacity="selectedFillOpacity"
+        :stroke-opacity="selectedStrokeOpacity"
       />
     </div>
 

@@ -8,7 +8,6 @@ import OverlayScrollbar from '@/components/OverlayScrollbar.vue'
 import EditCanvas from '@/components/edit/EditCanvas.vue'
 import EditToolbar from '@/components/edit/EditToolbar.vue'
 import ElementList from '@/components/icon-editor/ElementList.vue'
-import IconSizePreview from '@/components/icon-editor/IconSizePreview.vue'
 import ExportDialog from '@/components/icon-editor/ExportDialog.vue'
 import UiIcon from '@/components/UiIcon.vue'
 import {
@@ -41,7 +40,10 @@ const props = withDefaults(
     initialLibraryId: LibraryId
     initialCategoryId?: CustomCategoryId | null
     /** Per-icon appearance; omitted = inherit the app settings. */
-    initialColor?: string
+    initialFillColor?: string
+    initialStrokeColor?: string
+    initialFillOpacity?: number
+    initialStrokeOpacity?: number
     initialStrokeWidth?: number
     /** Import may target the shipped Lucide set; edit stays in user libraries. */
     allowBuiltinLibrary?: boolean
@@ -72,7 +74,10 @@ const emit = defineEmits<{
       categoryId: CustomCategoryId | null
       nodes: IconNode
       paint: IconPaint
-      color: string
+      fillColor: string
+      strokeColor: string
+      fillOpacity: number
+      strokeOpacity: number
       strokeWidth: number
     },
   ]
@@ -84,8 +89,17 @@ const library = useLibraryStore()
 const settings = useSettingsStore()
 const editor = useEditStore()
 const { customCategories, libraries, customLibraries } = storeToRefs(library)
-const { color, paint, strokeWidth, selected, selectedIds, elements } =
-  storeToRefs(editor)
+const {
+  fillColor,
+  strokeColor,
+  fillOpacity,
+  strokeOpacity,
+  paint,
+  strokeWidth,
+  selected,
+  selectedIds,
+  elements,
+} = storeToRefs(editor)
 const {
   cornerRadius,
   cornerRadii,
@@ -252,42 +266,141 @@ const propertiesViewport = ref<HTMLElement | null>(null)
 const stageViewport = ref<HTMLElement | null>(null)
 const formViewport = ref<HTMLElement | null>(null)
 
-/** Appearance controls: the inspector's field — a small label over one well. */
-const colorField = ref<HTMLElement | null>(null)
-const pickerOpen = ref(false)
+/** Fill / stroke paint wells: swatch, hex text and channel opacity. */
+const fillField = ref<HTMLElement | null>(null)
+const strokeFieldEl = ref<HTMLElement | null>(null)
+const fillPickerOpen = ref(false)
+const strokePickerOpen = ref(false)
 
-/** Hex text tracks the canvas color; typed edits only commit when valid. */
-const hexDraft = ref(color.value.toUpperCase())
+/** Hex text tracks the document colour; typed edits only commit when valid. */
+const fillHexDraft = ref(fillColor.value.toUpperCase())
+const strokeHexDraft = ref(strokeColor.value.toUpperCase())
 
-watch(color, (next) => {
-  hexDraft.value = next.toUpperCase()
+watch(fillColor, (next) => {
+  fillHexDraft.value = next.toUpperCase()
 })
 
-const togglePicker = () => {
-  pickerOpen.value = !pickerOpen.value
+watch(strokeColor, (next) => {
+  strokeHexDraft.value = next.toUpperCase()
+})
+
+const toggleFillPicker = () => {
+  fillPickerOpen.value = !fillPickerOpen.value
 }
 
-const closePicker = () => {
-  pickerOpen.value = false
+const closeFillPicker = () => {
+  fillPickerOpen.value = false
 }
 
-const applyPickerColor = (next: string) => {
-  editor.color = next
+const applyFillPickerColor = (next: string) => {
+  editor.fillColor = next
 }
 
-const onHexInput = (event: Event): void => {
-  hexDraft.value = (event.target as HTMLInputElement).value
+const toggleStrokePicker = () => {
+  strokePickerOpen.value = !strokePickerOpen.value
 }
 
-const commitHex = () => {
-  const raw = hexDraft.value.trim().replace(/^#/, '')
+const closeStrokePicker = () => {
+  strokePickerOpen.value = false
+}
+
+const applyStrokePickerColor = (next: string) => {
+  editor.strokeColor = next
+}
+
+const parseHex = (raw: string): string | null => {
+  const value = raw.trim().replace(/^#/, '')
   const full =
-    raw.length === 3 ? [...raw].map((part) => part + part).join('') : raw
-  if (/^[0-9a-fA-F]{6}$/.test(full)) {
-    editor.color = `#${full.toLowerCase()}`
+    value.length === 3 ? [...value].map((part) => part + part).join('') : value
+  return /^[0-9a-fA-F]{6}$/.test(full) ? `#${full.toLowerCase()}` : null
+}
+
+const onFillHexInput = (event: Event): void => {
+  fillHexDraft.value = (event.target as HTMLInputElement).value
+}
+
+const onStrokeHexInput = (event: Event): void => {
+  strokeHexDraft.value = (event.target as HTMLInputElement).value
+}
+
+const commitFillHex = () => {
+  const next = parseHex(fillHexDraft.value)
+  if (next) {
+    editor.fillColor = next
     return
   }
-  hexDraft.value = color.value.toUpperCase()
+  fillHexDraft.value = fillColor.value.toUpperCase()
+}
+
+const commitStrokeHex = () => {
+  const next = parseHex(strokeHexDraft.value)
+  if (next) {
+    editor.strokeColor = next
+    return
+  }
+  strokeHexDraft.value = strokeColor.value.toUpperCase()
+}
+
+/** Channel opacity is edited as 0–100 % and stored as 0–1. */
+const fillOpacityFieldValue = (): string => String(Math.round(fillOpacity.value * 100))
+const strokeOpacityFieldValue = (): string =>
+  String(Math.round(strokeOpacity.value * 100))
+
+const setFillOpacityFromField = (event: Event): void => {
+  commitNumber(event, (value) => {
+    editor.fillOpacity = clampValue(value, 0, 100) / 100
+  })
+}
+
+const setStrokeOpacityFromField = (event: Event): void => {
+  commitNumber(event, (value) => {
+    editor.strokeOpacity = clampValue(value, 0, 100) / 100
+  })
+}
+
+const onFillOpacityKeydown = (event: KeyboardEvent): void => {
+  onNumberFieldKeydown(event, {
+    step: 1,
+    min: 0,
+    max: 100,
+    revert: fillOpacityFieldValue,
+    apply: (value) => {
+      editor.fillOpacity = clampValue(value, 0, 100) / 100
+    },
+  })
+}
+
+const onStrokeOpacityKeydown = (event: KeyboardEvent): void => {
+  onNumberFieldKeydown(event, {
+    step: 1,
+    min: 0,
+    max: 100,
+    revert: strokeOpacityFieldValue,
+    apply: (value) => {
+      editor.strokeOpacity = clampValue(value, 0, 100) / 100
+    },
+  })
+}
+
+const fillChanged = computed(
+  () => !editor.fillColorAtBaseline || !editor.fillOpacityAtBaseline,
+)
+const strokeChanged = computed(
+  () =>
+    !editor.strokeColorAtBaseline ||
+    !editor.strokeOpacityAtBaseline ||
+    !editor.strokeAtBaseline,
+)
+
+const resetFill = (): void => {
+  editor.resetFillColor()
+  editor.resetFillOpacity()
+}
+
+const resetStroke = (): void => {
+  editor.resetStrokeColor()
+  editor.resetStrokeOpacity()
+  editor.resetStroke()
 }
 
 /**
@@ -381,6 +494,61 @@ const onStrokeKeydown = (event: KeyboardEvent): void => {
     revert: strokeFieldValue,
     apply: (value) => {
       editor.strokeWidth = clampStroke(value)
+    },
+  })
+}
+
+const OPACITY_MIN = 0
+const OPACITY_MAX = 100
+const OPACITY_STEP = 1
+
+/** Opacity is edited as a 0–100 percentage but stored on the element as 0–1. */
+const selectionOpacity = computed((): number | null => {
+  if (!hasSelection.value) return null
+  const values = editor.selectedOpacityValues
+  if (!values.length) return null
+  const first = values[0]
+  return values.every((v) => v === first) ? first : null
+})
+
+const opacityMixed = computed(
+  () => hasSelection.value && selectionOpacity.value === null,
+)
+
+/** True when every selected element sits at its baseline opacity. */
+const opacityAtBaseline = computed<boolean>(() => {
+  if (!hasSelection.value) return true
+  const base = editor.baseline
+  if (!base) return true
+  return editor.selectedElements.every((element) => {
+    const original = base.elements[element.id]
+    if (!original) return true
+    return (element.style?.opacity ?? 1) === (original.style?.opacity ?? 1)
+  })
+})
+
+const opacityFieldValue = (): string => {
+  if (!hasSelection.value) return ''
+  const value = selectionOpacity.value
+  return value === null ? '' : String(Math.round(value * 100))
+}
+
+const setOpacityFromField = (event: Event): void => {
+  if (!hasSelection.value) return
+  commitNumber(event, (value) => {
+    editor.setSelectionOpacity(clampValue(value, OPACITY_MIN, OPACITY_MAX) / 100)
+  })
+}
+
+const onOpacityKeydown = (event: KeyboardEvent): void => {
+  if (!hasSelection.value) return
+  onNumberFieldKeydown(event, {
+    step: OPACITY_STEP,
+    min: OPACITY_MIN,
+    max: OPACITY_MAX,
+    revert: opacityFieldValue,
+    apply: (value) => {
+      editor.setSelectionOpacity(clampValue(value, OPACITY_MIN, OPACITY_MAX) / 100)
     },
   })
 }
@@ -529,6 +697,26 @@ const toggleCorners = () => {
   editor.setCornerFieldsVisible(!cornerFieldsVisible.value)
 }
 
+const ALIGN_ACTIONS = [
+  { mode: 'left', label: 'Align left', icon: 'AlignStartVertical' },
+  { mode: 'center-x', label: 'Align horizontal centers', icon: 'AlignCenterVertical' },
+  { mode: 'right', label: 'Align right', icon: 'AlignEndVertical' },
+  { mode: 'top', label: 'Align top', icon: 'AlignStartHorizontal' },
+  { mode: 'center-y', label: 'Align vertical centers', icon: 'AlignCenterHorizontal' },
+  { mode: 'bottom', label: 'Align bottom', icon: 'AlignEndHorizontal' },
+] as const
+
+const canTransform = computed(() => selectedIds.value.length > 0)
+const canAlign = computed(() => selectedIds.value.length >= 2)
+
+const rotateSelection = (degrees: number): void => {
+  editor.rotateSelection(degrees)
+}
+
+const flipSelection = (axis: 'horizontal' | 'vertical'): void => {
+  editor.flipSelection(axis)
+}
+
 const destinationOptions = computed(() => {
   // Edit normally only targets user libraries. The one exception is a custom
   // icon saved into a builtin library: keep that library selectable so the icon
@@ -661,7 +849,10 @@ type DirtyBaseline = {
   libraryId: LibraryId
   categoryId: CustomCategoryId | null
   paint: IconPaint
-  color: string
+  fillColor: string
+  strokeColor: string
+  fillOpacity: number
+  strokeOpacity: number
   strokeWidth: number
 }
 
@@ -687,7 +878,10 @@ const dirty = computed(() => {
     libraryId.value !== baseline.libraryId ||
     (categoryId.value ?? null) !== baseline.categoryId ||
     paint.value !== baseline.paint ||
-    color.value !== baseline.color ||
+    fillColor.value !== baseline.fillColor ||
+    strokeColor.value !== baseline.strokeColor ||
+    Math.abs(fillOpacity.value - baseline.fillOpacity) > 1e-6 ||
+    Math.abs(strokeOpacity.value - baseline.strokeOpacity) > 1e-6 ||
     Math.abs(strokeWidth.value - baseline.strokeWidth) > 1e-6 ||
     nodesSignature() !== baseline.signature
   )
@@ -700,7 +894,10 @@ const recaptureBaseline = (): void => {
     libraryId: libraryId.value,
     categoryId: categoryId.value ?? null,
     paint: paint.value,
-    color: color.value,
+    fillColor: fillColor.value,
+    strokeColor: strokeColor.value,
+    fillOpacity: fillOpacity.value,
+    strokeOpacity: strokeOpacity.value,
     strokeWidth: strokeWidth.value,
   }
 }
@@ -795,10 +992,6 @@ const commitCategory = () => {
 
 const exportOpen = ref(false)
 
-const setPaint = (next: IconPaint) => {
-  editor.paint = next
-}
-
 const save = () => {
   if (!canSave.value) return
   emit('save', {
@@ -807,7 +1000,10 @@ const save = () => {
     categoryId: categoryId.value,
     nodes: nodes.value,
     paint: editor.paint,
-    color: editor.color,
+    fillColor: editor.fillColor,
+    strokeColor: editor.strokeColor,
+    fillOpacity: editor.fillOpacity,
+    strokeOpacity: editor.strokeOpacity,
     strokeWidth: editor.strokeWidth,
   })
 }
@@ -851,7 +1047,10 @@ onMounted(() => {
     : null
 
   editor.load(nodesToElements(props.initialNodes), props.paint)
-  editor.color = props.initialColor ?? settings.color
+  editor.fillColor = props.initialFillColor ?? settings.color
+  editor.strokeColor = props.initialStrokeColor ?? settings.color
+  editor.fillOpacity = props.initialFillOpacity ?? 1
+  editor.strokeOpacity = props.initialStrokeOpacity ?? 1
   editor.strokeWidth = props.initialStrokeWidth ?? settings.strokeWidth
   editor.setTool('select')
   editor.captureBaseline()
@@ -877,11 +1076,9 @@ onBeforeUnmount(() => {
   >
     <aside class="editor-column editor-properties" aria-label="Icon style">
       <div ref="propertiesViewport" class="editor-column__scroll scroll-viewport">
-        <ElementList v-if="!editingVector" />
-
-        <div v-if="!editingVector" class="field">
+        <div v-if="!editingVector" class="panel-section">
           <div class="field-head">
-            <span class="field-label">Position</span>
+            <span class="section-title">Position</span>
             <button
               v-if="hasSelection && !editor.positionAtBaseline"
               type="button"
@@ -890,6 +1087,34 @@ onBeforeUnmount(() => {
               @click="editor.resetSelectionPosition()"
             >
               Reset
+            </button>
+          </div>
+
+          <div class="align-row" role="group" aria-label="Align selection">
+            <button
+              v-for="action in ALIGN_ACTIONS.slice(0, 3)"
+              :key="action.mode"
+              type="button"
+              class="icon-button"
+              :disabled="!canAlign"
+              :title="action.label"
+              :aria-label="action.label"
+              @click="editor.alignSelection(action.mode)"
+            >
+              <UiIcon :name="action.icon" :size="16" :stroke-width="2" />
+            </button>
+            <span class="row-divider" aria-hidden="true" />
+            <button
+              v-for="action in ALIGN_ACTIONS.slice(3)"
+              :key="action.mode"
+              type="button"
+              class="icon-button"
+              :disabled="!canAlign"
+              :title="action.label"
+              :aria-label="action.label"
+              @click="editor.alignSelection(action.mode)"
+            >
+              <UiIcon :name="action.icon" :size="16" :stroke-width="2" />
             </button>
           </div>
 
@@ -930,6 +1155,49 @@ onBeforeUnmount(() => {
                 @keydown="onPositionKeydown('y', $event)"
               />
             </label>
+          </div>
+
+          <div class="transform-row" role="group" aria-label="Transform selection">
+            <button
+              type="button"
+              class="icon-button"
+              :disabled="!canTransform"
+              title="Rotate 90° counterclockwise"
+              aria-label="Rotate 90° counterclockwise"
+              @click="rotateSelection(-90)"
+            >
+              <UiIcon name="RotateCcw" :size="16" :stroke-width="2" />
+            </button>
+            <button
+              type="button"
+              class="icon-button"
+              :disabled="!canTransform"
+              title="Rotate 90° clockwise"
+              aria-label="Rotate 90° clockwise"
+              @click="rotateSelection(90)"
+            >
+              <UiIcon name="RotateCw" :size="16" :stroke-width="2" />
+            </button>
+            <button
+              type="button"
+              class="icon-button"
+              :disabled="!canTransform"
+              title="Flip horizontal"
+              aria-label="Flip horizontal"
+              @click="flipSelection('horizontal')"
+            >
+              <UiIcon name="FlipHorizontal" :size="16" :stroke-width="2" />
+            </button>
+            <button
+              type="button"
+              class="icon-button"
+              :disabled="!canTransform"
+              title="Flip vertical"
+              aria-label="Flip vertical"
+              @click="flipSelection('vertical')"
+            >
+              <UiIcon name="FlipVertical" :size="16" :stroke-width="2" />
+            </button>
           </div>
         </div>
 
@@ -1021,102 +1289,19 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div class="field">
+        <div class="panel-section">
           <div class="field-head">
-            <span class="field-label">Paint</span>
-          </div>
-          <div class="paint-toggle" role="group" aria-label="Paint style">
+            <span class="section-title">Layout</span>
             <button
               type="button"
-              class="paint-option"
-              :class="{ 'is-active': paint === 'stroke' }"
-              :aria-pressed="paint === 'stroke'"
-              @click="setPaint('stroke')"
+              class="field-reset"
+              title="Reset to the icon's original value"
+              v-if="hasSelection && !editingVector && !editor.layoutAtBaseline"
+              @click="editor.resetLayout()"
             >
-              Stroke
-            </button>
-            <button
-              type="button"
-              class="paint-option"
-              :class="{ 'is-active': paint === 'fill' }"
-              :aria-pressed="paint === 'fill'"
-              @click="setPaint('fill')"
-            >
-              Fill
+              Reset
             </button>
           </div>
-        </div>
-
-        <div class="field">
-          <div class="field-head">
-          <span class="field-label">Color</span>
-          <button
-            type="button"
-            class="field-reset"
-            title="Reset to the icon's original value"
-            v-if="hasSelection && !editor.colorAtBaseline"
-            @click="editor.resetColor()"
-          >
-            Reset
-          </button>
-        </div>
-
-          <div ref="colorField" class="input-box color-field">
-            <span class="field-leading">
-              <button
-                type="button"
-                class="color-swatch swatch-custom"
-                :class="{ 'is-open': pickerOpen }"
-                title="Choose a color"
-                aria-label="Choose a color"
-                aria-haspopup="dialog"
-                :aria-expanded="pickerOpen"
-                @click="togglePicker"
-              >
-                <span
-                  class="color-swatch__fill"
-                  :style="{ backgroundColor: color }"
-                />
-              </button>
-            </span>
-            <input
-              :value="hexDraft"
-              type="text"
-              class="color-hex"
-              spellcheck="false"
-              maxlength="7"
-              placeholder="#1B1A16"
-              title="Color"
-              aria-label="Icon color"
-              @focus="selectAllText"
-              @input="onHexInput"
-              @blur="commitHex"
-              @keydown.enter.prevent="commitHex"
-            />
-          </div>
-
-          <ColorPicker
-            v-if="pickerOpen"
-            :model-value="color"
-            :anchor="colorField"
-            @update:model-value="applyPickerColor"
-            @close="closePicker"
-          />
-        </div>
-
-        <div class="field">
-          <div class="field-head">
-          <span class="field-label">Layout</span>
-          <button
-            type="button"
-            class="field-reset"
-            title="Reset to the icon's original value"
-            v-if="hasSelection && !editingVector && !editor.layoutAtBaseline"
-            @click="editor.resetLayout()"
-          >
-            Reset
-          </button>
-        </div>
 
           <div class="size-row is-layout">
             <label class="input-box" :class="{ 'is-disabled': !hasSelection }">
@@ -1177,129 +1362,305 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div class="field" :title="cornerHint">
-          <div class="field-head">
-            <span class="field-label">Corner radius</span>
-          <button
-            type="button"
-            class="field-reset"
-            title="Reset to the icon's original value"
-            v-if="canEditRadius && !cornerAtBaseline"
-            @click="editor.resetRadii()"
-          >
-            Reset
-          </button>
-        </div>
+        <div class="panel-section">
+          <span class="section-title">Appearance</span>
 
-          <div class="corner-row">
-            <div class="corner-stack">
-              <label
-                class="input-box"
-                :class="{ 'is-disabled': !canEditRadius }"
+          <div class="field">
+            <div class="field-head">
+              <span class="field-label">Opacity</span>
+              <button
+                type="button"
+                class="field-reset"
+                title="Reset to the icon's original value"
+                v-if="hasSelection && !opacityAtBaseline"
+                @click="editor.setSelectionOpacity(1)"
               >
-                <span class="field-leading">
-                  <UiIcon
-                    name="Scan"
-                    :size="16"
-                    :stroke-width="2"
-                    class="control-mark corner-mark"
-                  />
-                </span>
-                <input
-                  class="field-number"
-                  :class="{ 'is-mixed': canEditRadius && cornerMixed }"
-                  type="text"
-                  inputmode="decimal" autocomplete="off"
-                  min="0"
-                  :max="10"
-                  step="1"
-                  :disabled="!canEditRadius"
-                  :placeholder="
-                    canEditRadius && cornerMixed ? '—' : '0'
-                  "
-                  :value="radiusFieldValue()"
-                  title="Corner radius"
-                  :aria-label="
-                    cornerMixed ? 'Corner radius (mixed)' : 'Corner radius'
-                  "
-                  @focus="beginNumberEdit"
-                  @input="setRadiusFromField"
-                  @blur="endNumberEdit($event, radiusFieldValue)"
-                  @keydown="onRadiusKeydown"
-                />
-              </label>
+                Reset
+              </button>
+            </div>
 
-              <div
-                v-if="selectionIsRect && cornerFieldsVisible"
-                class="corner-grid"
+            <label class="input-box" :class="{ 'is-disabled': !hasSelection }">
+              <span class="field-leading">
+                <svg
+                  class="control-mark opacity-mark"
+                  viewBox="0 0 16 16"
+                  aria-hidden="true"
+                >
+                  <circle cx="8" cy="8" r="6.5" />
+                </svg>
+              </span>
+              <input
+                class="field-number"
+                type="text"
+                inputmode="decimal" autocomplete="off"
+                :min="OPACITY_MIN"
+                :max="OPACITY_MAX"
+                :step="OPACITY_STEP"
+                :disabled="!hasSelection"
+                :value="opacityFieldValue()"
+                placeholder="100"
+                :class="{ 'is-mixed': opacityMixed }"
+                title="Opacity"
+                aria-label="Opacity"
+                @focus="beginNumberEdit"
+                @input="setOpacityFromField"
+                @blur="endNumberEdit($event, opacityFieldValue)"
+                @keydown="onOpacityKeydown"
+              />
+              <span class="field-trailing">%</span>
+            </label>
+          </div>
+
+          <div class="field" :title="cornerHint">
+            <div class="field-head">
+              <span class="field-label">Corner radius</span>
+              <button
+                type="button"
+                class="field-reset"
+                title="Reset to the icon's original value"
+                v-if="canEditRadius && !cornerAtBaseline"
+                @click="editor.resetRadii()"
               >
+                Reset
+              </button>
+            </div>
+
+            <div class="corner-row">
+              <div class="corner-stack">
                 <label
-                  v-for="corner in CORNERS"
-                  :key="corner.index"
-                  class="input-box corner-field"
+                  class="input-box"
+                  :class="{ 'is-disabled': !canEditRadius }"
                 >
                   <span class="field-leading">
                     <UiIcon
-                      :name="corner.icon"
+                      name="Scan"
                       :size="16"
                       :stroke-width="2"
-                      class="control-mark"
+                      class="control-mark corner-mark"
                     />
                   </span>
                   <input
                     class="field-number"
+                    :class="{ 'is-mixed': canEditRadius && cornerMixed }"
                     type="text"
                     inputmode="decimal" autocomplete="off"
                     min="0"
                     :max="10"
                     step="1"
-                    :value="cornerValue(corner.index)"
-                    :title="`${corner.label} corner`"
-                    :aria-label="`${corner.label} corner radius`"
-                    @focus="beginNumberEdit"
-                    @input="setCornerFromField(corner.index, $event)"
-                    @blur="
-                      endNumberEdit($event, () => cornerValue(corner.index))
+                    :disabled="!canEditRadius"
+                    :placeholder="
+                      canEditRadius && cornerMixed ? '—' : '0'
                     "
-                    @keydown="onCornerKeydown(corner.index, $event)"
+                    :value="radiusFieldValue()"
+                    title="Corner radius"
+                    :aria-label="
+                      cornerMixed ? 'Corner radius (mixed)' : 'Corner radius'
+                    "
+                    @focus="beginNumberEdit"
+                    @input="setRadiusFromField"
+                    @blur="endNumberEdit($event, radiusFieldValue)"
+                    @keydown="onRadiusKeydown"
                   />
                 </label>
-              </div>
-            </div>
 
-            <button
-              v-if="selectionIsRect"
-              type="button"
-              class="corner-toggle"
-              :aria-pressed="cornerFieldsVisible"
-              :title="
-                cornerFieldsVisible ? 'Uniform corners' : 'Individual corners'
-              "
-              aria-label="Toggle per-corner radius fields"
-              @click="toggleCorners"
-            >
-              <UiIcon
-                :name="cornerFieldsVisible ? 'Square' : 'Scan'"
-                :size="16"
-                :stroke-width="2"
-              />
-            </button>
+                <div
+                  v-if="selectionIsRect && cornerFieldsVisible"
+                  class="corner-grid"
+                >
+                  <label
+                    v-for="corner in CORNERS"
+                    :key="corner.index"
+                    class="input-box corner-field"
+                  >
+                    <span class="field-leading">
+                      <UiIcon
+                        :name="corner.icon"
+                        :size="16"
+                        :stroke-width="2"
+                        class="control-mark"
+                      />
+                    </span>
+                    <input
+                      class="field-number"
+                      type="text"
+                      inputmode="decimal" autocomplete="off"
+                      min="0"
+                      :max="10"
+                      step="1"
+                      :value="cornerValue(corner.index)"
+                      :title="`${corner.label} corner`"
+                      :aria-label="`${corner.label} corner radius`"
+                      @focus="beginNumberEdit"
+                      @input="setCornerFromField(corner.index, $event)"
+                      @blur="
+                        endNumberEdit($event, () => cornerValue(corner.index))
+                      "
+                      @keydown="onCornerKeydown(corner.index, $event)"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <button
+                v-if="selectionIsRect"
+                type="button"
+                class="corner-toggle"
+                :aria-pressed="cornerFieldsVisible"
+                :title="
+                  cornerFieldsVisible ? 'Uniform corners' : 'Individual corners'
+                "
+                aria-label="Toggle per-corner radius fields"
+                @click="toggleCorners"
+              >
+                <UiIcon
+                  :name="cornerFieldsVisible ? 'Square' : 'Scan'"
+                  :size="16"
+                  :stroke-width="2"
+                />
+              </button>
+            </div>
           </div>
         </div>
 
-        <div class="field">
+        <div class="panel-section">
           <div class="field-head">
-          <span class="field-label">Stroke</span>
-          <button
-            type="button"
-            class="field-reset"
-            title="Reset to the icon's original value"
-            v-if="canEditStroke && !editor.strokeAtBaseline"
-            @click="editor.resetStroke()"
-          >
-            Reset
-          </button>
+            <span class="section-title">Fill</span>
+            <button
+              type="button"
+              class="field-reset"
+              title="Reset fill to the icon's original value"
+              v-if="fillChanged"
+              @click="resetFill"
+            >
+              Reset
+            </button>
+          </div>
+
+          <div ref="fillField" class="input-box paint-combo">
+            <span class="field-leading">
+              <button
+                type="button"
+                class="color-swatch swatch-custom"
+                :class="{ 'is-open': fillPickerOpen }"
+                title="Fill color"
+                aria-label="Fill color"
+                aria-haspopup="dialog"
+                :aria-expanded="fillPickerOpen"
+                @click="toggleFillPicker"
+              >
+                <span
+                  class="color-swatch__fill"
+                  :style="{ backgroundColor: fillColor }"
+                />
+              </button>
+            </span>
+            <input
+              :value="fillHexDraft"
+              type="text"
+              class="color-hex"
+              spellcheck="false"
+              maxlength="7"
+              placeholder="#1B1A16"
+              title="Fill color"
+              aria-label="Fill color"
+              @focus="selectAllText"
+              @input="onFillHexInput"
+              @blur="commitFillHex"
+              @keydown.enter.prevent="commitFillHex"
+            />
+            <span class="paint-divider" aria-hidden="true" />
+            <input
+              class="field-number paint-opacity"
+              type="text"
+              inputmode="decimal" autocomplete="off"
+              :value="fillOpacityFieldValue()"
+              title="Fill opacity"
+              aria-label="Fill opacity"
+              @focus="beginNumberEdit"
+              @input="setFillOpacityFromField"
+              @blur="endNumberEdit($event, fillOpacityFieldValue)"
+              @keydown="onFillOpacityKeydown"
+            />
+            <span class="field-trailing">%</span>
+          </div>
+
+          <ColorPicker
+            v-if="fillPickerOpen"
+            :model-value="fillColor"
+            :anchor="fillField"
+            @update:model-value="applyFillPickerColor"
+            @close="closeFillPicker"
+          />
         </div>
+
+        <div class="panel-section">
+          <div class="field-head">
+            <span class="section-title">Stroke</span>
+            <button
+              type="button"
+              class="field-reset"
+              title="Reset stroke to the icon's original value"
+              v-if="strokeChanged"
+              @click="resetStroke"
+            >
+              Reset
+            </button>
+          </div>
+
+          <div ref="strokeFieldEl" class="input-box paint-combo">
+            <span class="field-leading">
+              <button
+                type="button"
+                class="color-swatch swatch-custom"
+                :class="{ 'is-open': strokePickerOpen }"
+                title="Stroke color"
+                aria-label="Stroke color"
+                aria-haspopup="dialog"
+                :aria-expanded="strokePickerOpen"
+                @click="toggleStrokePicker"
+              >
+                <span
+                  class="color-swatch__fill"
+                  :style="{ backgroundColor: strokeColor }"
+                />
+              </button>
+            </span>
+            <input
+              :value="strokeHexDraft"
+              type="text"
+              class="color-hex"
+              spellcheck="false"
+              maxlength="7"
+              placeholder="#1B1A16"
+              title="Stroke color"
+              aria-label="Stroke color"
+              @focus="selectAllText"
+              @input="onStrokeHexInput"
+              @blur="commitStrokeHex"
+              @keydown.enter.prevent="commitStrokeHex"
+            />
+            <span class="paint-divider" aria-hidden="true" />
+            <input
+              class="field-number paint-opacity"
+              type="text"
+              inputmode="decimal" autocomplete="off"
+              :value="strokeOpacityFieldValue()"
+              title="Stroke opacity"
+              aria-label="Stroke opacity"
+              @focus="beginNumberEdit"
+              @input="setStrokeOpacityFromField"
+              @blur="endNumberEdit($event, strokeOpacityFieldValue)"
+              @keydown="onStrokeOpacityKeydown"
+            />
+            <span class="field-trailing">%</span>
+          </div>
+          <ColorPicker
+            v-if="strokePickerOpen"
+            :model-value="strokeColor"
+            :anchor="strokeFieldEl"
+            @update:model-value="applyStrokePickerColor"
+            @close="closeStrokePicker"
+          />
 
           <label class="input-box" :class="{ 'is-disabled': !canEditStroke }">
             <span class="field-leading">
@@ -1332,6 +1693,8 @@ onBeforeUnmount(() => {
             />
           </label>
         </div>
+
+        <ElementList v-if="!editingVector" />
       </div>
       <OverlayScrollbar :target="propertiesViewport" />
     </aside>
@@ -1349,14 +1712,6 @@ onBeforeUnmount(() => {
     <aside class="editor-column editor-save" aria-label="Save">
       <form class="save-form" @submit.prevent="save">
         <div ref="formViewport" class="editor-column__scroll scroll-viewport">
-          <IconSizePreview
-            class="save-preview"
-            :nodes="nodes"
-            :paint="paint"
-            :color="color"
-            :stroke-width="strokeWidth"
-          />
-
           <p
             v-if="props.saveError"
             class="field-error save-error"
@@ -1603,6 +1958,15 @@ onBeforeUnmount(() => {
   height: 16px;
 }
 
+/* The opacity "%" suffix mirrors the muted leading marks. */
+.field-trailing {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-body);
+  line-height: 1;
+}
+
 .input-box {
   display: flex;
   align-items: center;
@@ -1716,6 +2080,11 @@ onBeforeUnmount(() => {
 /* The corner badge matches its toggle glyph exactly (16px, 2px stroke). */
 .corner-mark {
   stroke-width: 2;
+}
+
+/* The opacity circle reads as a partially-open ring. */
+.opacity-mark {
+  fill: rgba(27, 26, 22, 0.06);
 }
 
 .color-field {
@@ -2135,38 +2504,91 @@ onBeforeUnmount(() => {
   width: 100%;
 }
 
-.paint-toggle {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px;
-  padding: 3px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--paper-raised);
+/* Inspector sections mirror the reference: a bold title, then quiet rows. */
+.panel-section {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 8px;
 }
 
-.paint-option {
-  height: 30px;
+.section-title {
+  display: block;
+  min-height: 16px;
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-small);
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.align-row,
+.transform-row {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+}
+
+.row-divider {
+  flex: 0 0 auto;
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--line);
+}
+
+.icon-button {
+  display: grid;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  place-items: center;
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--muted);
+  color: var(--ink);
   cursor: pointer;
-  font-family: var(--font-ui);
-  font-size: var(--text-small);
-  font-weight: 500;
   transition:
-    background-color 140ms ease,
-    color 140ms ease;
+    background-color 120ms ease,
+    color 120ms ease;
 }
 
-.paint-option:hover {
-  color: var(--ink);
+.icon-button:hover:not(:disabled) {
+  background: var(--hover-fill);
 }
 
-.paint-option.is-active {
-  background: var(--paper-card);
-  color: var(--ink);
-  box-shadow: 0 1px 2px rgba(27, 26, 22, 0.12);
+.icon-button:disabled {
+  color: var(--muted);
+  cursor: default;
+  opacity: 0.4;
+}
+
+/* Fill and stroke share one rounded well: swatch, hex, divider, opacity. */
+.paint-combo {
+  gap: 8px;
+  padding-right: 11px;
+}
+
+.paint-combo .color-hex {
+  flex: 1;
+}
+
+.paint-divider {
+  flex: 0 0 auto;
+  width: 1px;
+  height: 18px;
+  background: var(--line);
+}
+
+.paint-opacity {
+  flex: 0 0 auto;
+  width: 34px;
+  text-align: right;
+}
+
+.paint-combo .field-trailing {
+  margin-left: -6px;
 }
 </style>

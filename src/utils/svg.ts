@@ -3,9 +3,14 @@ import type { IconPaint } from '@/types/icon'
 import { substituteCurrentColor } from '@/utils/element-style'
 
 type SvgOptions = {
+  /** Fallback colour for both channels. */
   color: string
   size: number
   strokeWidth: number
+  fillColor?: string
+  strokeColor?: string
+  fillOpacity?: number
+  strokeOpacity?: number
 }
 
 const escapeAttribute = (value: string | number | undefined) =>
@@ -20,6 +25,10 @@ export const makeSvg = (
   options: SvgOptions,
   paint: IconPaint = 'stroke',
 ) => {
+  const fillColor = options.fillColor ?? options.color
+  const strokeColor = options.strokeColor ?? options.color
+  const fillOpacity = options.fillOpacity ?? 1
+  const strokeOpacity = options.strokeOpacity ?? 1
   const children = nodes
     .map(([tag, attrs]) => {
       const attributes = Object.entries(attrs)
@@ -27,7 +36,14 @@ export const makeSvg = (
         .map(([key, value]) => {
           const resolved =
             typeof value === 'string'
-              ? substituteCurrentColor(value, options.color)
+              ? substituteCurrentColor(
+                  value,
+                  key === 'fill'
+                    ? fillColor
+                    : key === 'stroke'
+                      ? strokeColor
+                      : options.color,
+                )
               : value
           return `${key}="${escapeAttribute(resolved)}"`
         })
@@ -45,12 +61,18 @@ export const makeSvg = (
     `height="${options.size}"`,
     'viewBox="0 0 24 24"',
     paint === 'fill'
-      ? `fill="${escapeAttribute(options.color)}"`
+      ? `fill="${escapeAttribute(fillColor)}"`
       : 'fill="none"',
     paint === 'fill'
       ? 'stroke="none"'
-      : `stroke="${escapeAttribute(options.color)}"`,
+      : `stroke="${escapeAttribute(strokeColor)}"`,
     `stroke-width="${options.strokeWidth}"`,
+    ...(fillOpacity !== 1
+      ? [`fill-opacity="${escapeAttribute(fillOpacity)}"`]
+      : []),
+    ...(strokeOpacity !== 1
+      ? [`stroke-opacity="${escapeAttribute(strokeOpacity)}"`]
+      : []),
     'stroke-linecap="round"',
     'stroke-linejoin="round"',
   ]

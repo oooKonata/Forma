@@ -120,11 +120,15 @@ const {
   penPoints,
   penCursor,
   strokeWidth,
-  color,
+  fillColor,
+  strokeColor,
+  fillOpacity,
+  strokeOpacity,
   paint,
   snap,
   snapStep,
   showGrid,
+  showGuides,
   sizeLinked,
   selectedIds,
   selectedElements,
@@ -302,13 +306,15 @@ const zoomPercent = computed(() => `${Math.round(zoom.value * 100)}%`)
 
 const gridPath = computed(() => {
   const out: string[] = []
-  for (let i = 1; i < CANVAS; i += 1) {
-    out.push(`M${i} 0V${CANVAS}`)
-    out.push(`M0 ${i}H${CANVAS}`)
+  // The grid spans the whole viewBox, not just the 24×24 artboard, so there
+  // is no white margin around the editable area — the artboard boundary is
+  // drawn by the guides layer instead.
+  for (let i = VIEW_MIN + 1; i < VIEW_MIN + VIEW_SIZE; i += 1) {
+    out.push(`M${i} ${VIEW_MIN}V${VIEW_MIN + VIEW_SIZE}`)
+    out.push(`M${VIEW_MIN} ${i}H${VIEW_MIN + VIEW_SIZE}`)
   }
   return out.join('')
 })
-
 const draft = computed<EditorElement | null>(() => {
   const current = drag.value
   if (!current || current.kind !== 'draw') return null
@@ -1971,6 +1977,8 @@ onBeforeUnmount(() => {
 const styleDefaults = computed(() => ({
   paint: paint.value,
   strokeWidth: strokeWidth.value,
+  fillOpacity: fillOpacity.value,
+  strokeOpacity: strokeOpacity.value,
 }))
 
 const resolvedStyle = (element: EditorElement) =>
@@ -1979,8 +1987,8 @@ const resolvedStyle = (element: EditorElement) =>
 const elementStyleVars = (element: EditorElement) => {
   const style = resolvedStyle(element)
   return {
-    '--fill': substituteCurrentColor(style.fill, color.value),
-    '--stroke': substituteCurrentColor(style.stroke, color.value),
+    '--fill': substituteCurrentColor(style.fill, fillColor.value),
+    '--stroke': substituteCurrentColor(style.stroke, strokeColor.value),
     '--stroke-width': style.strokeWidth,
     '--linecap': style.strokeLinecap,
     '--linejoin': style.strokeLinejoin,
@@ -2016,7 +2024,7 @@ const elementClass = (id: string): string => {
     :style="{
       cursor: canvasCursor,
       '--point-cursor': POINT_CURSOR,
-      '--draft-color': color,
+      '--draft-color': paint === 'fill' ? fillColor : strokeColor,
     }"
     @pointerdown="onPointerDown"
     @pointermove="onPointerMove"
@@ -2036,9 +2044,24 @@ const elementClass = (id: string): string => {
       >
         <!-- Pan and zoom live here, so every child keeps working in units. -->
         <g class="viewport" :transform="viewportTransform">
-          <rect class="canvas-bg" x="0" y="0" width="24" height="24" />
+          <rect
+            class="canvas-bg"
+            :x="VIEW_MIN"
+            :y="VIEW_MIN"
+            :width="VIEW_SIZE"
+            :height="VIEW_SIZE"
+          />
 
-          <g v-if="showGrid" class="guides">
+          <path
+            v-if="showGrid"
+            class="grid"
+            :d="gridPath"
+            :style="{ strokeWidth: screen(0.8) }"
+          />
+
+          <g v-if="showGuides" class="guides">
+            <!-- Centre cross and the safe-area circles: the icon design spec's
+                 construction guides, independent of the pixel grid. -->
             <line
               x1="0"
               y1="12"
@@ -2059,14 +2082,21 @@ const elementClass = (id: string): string => {
               r="12"
               :style="{ strokeWidth: screen(0.8) }"
             />
+            <rect
+              x="0"
+              y="0"
+              width="24"
+              height="24"
+              rx="2"
+              :style="{ strokeWidth: screen(0.8) }"
+            />
+            <circle
+              cx="12"
+              cy="12"
+              r="9"
+              :style="{ strokeWidth: screen(0.8) }"
+            />
           </g>
-
-          <path
-            v-if="showGrid"
-            class="grid"
-            :d="gridPath"
-            :style="{ strokeWidth: screen(0.8) }"
-          />
 
           <text
             v-if="!visibleElements.length"
@@ -2321,14 +2351,16 @@ const elementClass = (id: string): string => {
 
 .grid {
   fill: none;
-  stroke: rgba(27, 26, 22, 0.1);
+  stroke: rgba(27, 26, 22, 0.08);
   stroke-width: 0.06;
+  pointer-events: none;
 }
 
-/* Construction guides: centre cross and the 12-unit circle. */
+/* Construction guides: centre cross, the artboard square, and the safe-area
+   circles — the icon design spec's reference geometry. */
 .guides {
   fill: none;
-  stroke: rgba(27, 26, 22, 0.16);
+  stroke: rgba(27, 26, 22, 0.14);
   pointer-events: none;
 }
 

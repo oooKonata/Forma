@@ -15,13 +15,14 @@ const {
   cornerRadius,
   radiusEditable,
   radiusLimit,
-  color,
+  strokeColor,
   canUndo,
   canRedo,
   selected,
   selectedIds,
   elements,
   showGrid,
+  showGuides,
   snap,
   vectorEditing,
 } = storeToRefs(store)
@@ -273,6 +274,16 @@ const display = (value: number): string =>
         <button
           type="button"
           class="tool-button"
+          :class="{ 'is-active': showGuides }"
+          title="Toggle reference guides"
+          :aria-pressed="showGuides"
+          @click="showGuides = !showGuides"
+        >
+          <UiIcon name="CircleDashed" :size="16" :stroke-width="2" />
+        </button>
+        <button
+          type="button"
+          class="tool-button"
           :class="{ 'is-active': showGrid }"
           title="Toggle grid"
           :aria-pressed="showGrid"
@@ -328,7 +339,7 @@ const display = (value: number): string =>
           :disabled="!canTransform"
           @click="flip('horizontal')"
         >
-          <UiIcon name="FlipHorizontal2" :size="16" :stroke-width="2" />
+          <UiIcon name="FlipHorizontal" :size="16" :stroke-width="2" />
         </button>
         <button
           type="button"
@@ -338,7 +349,7 @@ const display = (value: number): string =>
           :disabled="!canTransform"
           @click="flip('vertical')"
         >
-          <UiIcon name="FlipVertical2" :size="16" :stroke-width="2" />
+          <UiIcon name="FlipVertical" :size="16" :stroke-width="2" />
         </button>
       </div>
 
@@ -456,15 +467,15 @@ const display = (value: number): string =>
         <button
           type="button"
           class="color-swatch"
-          :style="{ background: color }"
+          :style="{ background: strokeColor }"
           title="Stroke colour"
           aria-label="Stroke colour"
           @click="openColor"
         />
-        <span class="color-hex">{{ color.toUpperCase() }}</span>
+        <span class="color-hex">{{ strokeColor.toUpperCase() }}</span>
         <ColorPicker
           v-if="colorOpen"
-          v-model="color"
+          v-model="strokeColor"
           :anchor="colorAnchor"
           @close="colorOpen = false"
         />

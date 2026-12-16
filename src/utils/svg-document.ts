@@ -36,6 +36,9 @@ export interface ElementMarkupOptions {
   defaults?: StyleDefaults
   /** Concrete colour currentColor tokens resolve to in exported markup. */
   color?: string
+  /** Per-channel colours; `currentColor` fill tokens resolve to fillColor. */
+  fillColor?: string
+  strokeColor?: string
 }
 
 const markup = (tag: string, attrs: Record<string, string>): string => {
@@ -51,10 +54,17 @@ export function elementToMarkup(
   options: ElementMarkupOptions = {},
 ): string {
   const defaults = options.defaults ?? { paint: 'stroke' as IconPaint, strokeWidth: 2 }
-  const color = options.color ?? 'currentColor'
+  const fallback = options.color ?? 'currentColor'
+  const fillColor = options.fillColor ?? fallback
+  const strokeColor = options.strokeColor ?? fallback
   const style = styleAttributes(element.style, defaults)
-  for (const key of Object.keys(style)) {
-    style[key] = substituteCurrentColor(style[key] ?? '', color)
+  for (const key of ['fill', 'stroke']) {
+    const raw = style[key]
+    if (raw === undefined) continue
+    style[key] = substituteCurrentColor(
+      raw,
+      key === 'fill' ? fillColor : strokeColor,
+    )
   }
 
   switch (element.kind) {
@@ -109,15 +119,35 @@ export function elementToMarkup(
   }
 }
 
+export interface SvgExportOptions {
+  paint?: IconPaint
+  fillColor?: string
+  strokeColor?: string
+  fillOpacity?: number
+  strokeOpacity?: number
+}
+
 export function elementsToSvg(
   elements: EditorElement[],
   strokeWidth: number,
-  color = 'currentColor',
-  paint: IconPaint = 'stroke',
+  options: SvgExportOptions = {},
 ): string {
-  const defaults: StyleDefaults = { paint, strokeWidth }
+  const paint = options.paint ?? 'stroke'
+  const fillColor = options.fillColor ?? 'currentColor'
+  const strokeColor = options.strokeColor ?? 'currentColor'
+  const fillOpacity = options.fillOpacity ?? 1
+  const strokeOpacity = options.strokeOpacity ?? 1
+  const defaults: StyleDefaults = {
+    paint,
+    strokeWidth,
+    fillOpacity,
+    strokeOpacity,
+  }
   const body = elements
-    .map((element) => `  ${elementToMarkup(element, { defaults, color })}`)
+    .map(
+      (element) =>
+        `  ${elementToMarkup(element, { defaults, fillColor, strokeColor })}`,
+    )
     .join('\n')
   const filled = paint === 'fill'
 
@@ -127,9 +157,11 @@ export function elementsToSvg(
     '  width="24"',
     '  height="24"',
     '  viewBox="0 0 24 24"',
-    `  fill="${filled ? color : 'none'}"`,
-    `  stroke="${filled ? 'none' : color}"`,
+    `  fill="${filled ? fillColor : 'none'}"`,
+    `  stroke="${filled ? 'none' : strokeColor}"`,
     `  stroke-width="${num(strokeWidth)}"`,
+    ...(fillOpacity !== 1 ? [`  fill-opacity="${num(fillOpacity)}"`] : []),
+    ...(strokeOpacity !== 1 ? [`  stroke-opacity="${num(strokeOpacity)}"`] : []),
     '  stroke-linecap="round"',
     '  stroke-linejoin="round"',
     '>',

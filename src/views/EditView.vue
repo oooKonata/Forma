@@ -63,7 +63,18 @@ const icon = computed<LibraryIcon | undefined>(() => {
 })
 
 const paint = computed<IconPaint>(() => icon.value?.custom?.paint ?? 'stroke')
-const initialColor = computed(() => icon.value?.custom?.color ?? settingsColor.value)
+const initialFillColor = computed(
+  () => icon.value?.custom?.fillColor ?? settingsColor.value,
+)
+const initialStrokeColor = computed(
+  () => icon.value?.custom?.strokeColor ?? settingsColor.value,
+)
+const initialFillOpacity = computed(
+  () => icon.value?.custom?.fillOpacity ?? 1,
+)
+const initialStrokeOpacity = computed(
+  () => icon.value?.custom?.strokeOpacity ?? 1,
+)
 const initialStrokeWidth = computed(
   () => icon.value?.custom?.strokeWidth ?? strokeWidth.value,
 )
@@ -162,7 +173,10 @@ const save = (payload: {
   categoryId: CustomCategoryId | null
   nodes: IconNode
   paint: IconPaint
-  color: string
+  fillColor: string
+  strokeColor: string
+  fillOpacity: number
+  strokeOpacity: number
   strokeWidth: number
 }) => {
   const target = icon.value
@@ -188,7 +202,10 @@ const save = (payload: {
       libraryId: payload.libraryId,
       nodes: payload.nodes,
       paint: payload.paint,
-      color: payload.color,
+      fillColor: payload.fillColor,
+      strokeColor: payload.strokeColor,
+      fillOpacity: payload.fillOpacity,
+      strokeOpacity: payload.strokeOpacity,
       strokeWidth: payload.strokeWidth,
       source,
     })
@@ -211,7 +228,10 @@ const save = (payload: {
       name: payload.name,
       nodes: payload.nodes,
       paint: payload.paint,
-      color: payload.color,
+      fillColor: payload.fillColor,
+      strokeColor: payload.strokeColor,
+      fillOpacity: payload.fillOpacity,
+      strokeOpacity: payload.strokeOpacity,
       strokeWidth: payload.strokeWidth,
       categoryId: payload.categoryId,
       libraryId: payload.libraryId,
@@ -268,7 +288,10 @@ onBeforeUnmount(() => {
     :key="icon.name"
     :initial-nodes="icon.nodes"
     :paint="paint"
-    :initial-color="initialColor"
+    :initial-fill-color="initialFillColor"
+    :initial-stroke-color="initialStrokeColor"
+    :initial-fill-opacity="initialFillOpacity"
+    :initial-stroke-opacity="initialStrokeOpacity"
     :initial-stroke-width="initialStrokeWidth"
     :initial-name="name"
     :initial-library-id="libraryId"

@@ -39,8 +39,12 @@ export type CustomIconSource = {
 
 export type CustomIconMeta = {
   paint: IconPaint
-  /** Preview / export colour chosen in the editor; absent = app setting. */
-  color?: string
+  /** Fill / stroke colours chosen in the editor; absent = app setting. */
+  fillColor?: string
+  strokeColor?: string
+  /** 0–1 opacity applied to the fill / stroke channel; absent = 1. */
+  fillOpacity?: number
+  strokeOpacity?: number
   /** Stroke width chosen in the editor; absent = app setting. */
   strokeWidth?: number
   /** `null` = no sub-category: the icon lives directly under the library's All. */

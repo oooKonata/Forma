@@ -9,6 +9,9 @@ import type { IconPaint } from '@/types/icon'
 export interface StyleDefaults {
   paint: IconPaint
   strokeWidth: number
+  /** Document-level channel opacities; per-element styles may override them. */
+  fillOpacity?: number
+  strokeOpacity?: number
 }
 
 export interface ResolvedElementStyle {
@@ -38,8 +41,8 @@ export function defaultElementStyle(defaults: StyleDefaults): ResolvedElementSty
     strokeLinecap: 'round',
     strokeLinejoin: 'round',
     opacity: 1,
-    strokeOpacity: 1,
-    fillOpacity: 1,
+    strokeOpacity: defaults.strokeOpacity ?? 1,
+    fillOpacity: defaults.fillOpacity ?? 1,
   }
 }
 
@@ -186,13 +189,13 @@ export function styleAttributes(
   }
   if (
     style.strokeOpacity !== undefined &&
-    Math.abs(style.strokeOpacity - 1) > 0.0001
+    Math.abs(style.strokeOpacity - base.strokeOpacity) > 0.0001
   ) {
     attrs['stroke-opacity'] = formatStyleNumber(style.strokeOpacity)
   }
   if (
     style.fillOpacity !== undefined &&
-    Math.abs(style.fillOpacity - 1) > 0.0001
+    Math.abs(style.fillOpacity - base.fillOpacity) > 0.0001
   ) {
     attrs['fill-opacity'] = formatStyleNumber(style.fillOpacity)
   }
@@ -245,13 +248,13 @@ export function diffElementStyle(
   }
   if (
     style.strokeOpacity !== undefined &&
-    Math.abs(style.strokeOpacity - 1) > 0.0001
+    Math.abs(style.strokeOpacity - base.strokeOpacity) > 0.0001
   ) {
     next.strokeOpacity = style.strokeOpacity
   }
   if (
     style.fillOpacity !== undefined &&
-    Math.abs(style.fillOpacity - 1) > 0.0001
+    Math.abs(style.fillOpacity - base.fillOpacity) > 0.0001
   ) {
     next.fillOpacity = style.fillOpacity
   }

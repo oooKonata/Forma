@@ -81,7 +81,10 @@ const save = (payload: {
   categoryId: CustomCategoryId | null
   nodes: IconNode
   paint: IconPaint
-  color: string
+  fillColor: string
+  strokeColor: string
+  fillOpacity: number
+  strokeOpacity: number
   strokeWidth: number
 }) => {
   const current = draft.value
@@ -100,7 +103,10 @@ const save = (payload: {
     name: payload.name,
     nodes: payload.nodes,
     paint: payload.paint,
-    color: payload.color,
+    fillColor: payload.fillColor,
+    strokeColor: payload.strokeColor,
+    fillOpacity: payload.fillOpacity,
+    strokeOpacity: payload.strokeOpacity,
     strokeWidth: payload.strokeWidth,
     categoryId: payload.categoryId,
     libraryId: payload.libraryId,
@@ -133,7 +139,8 @@ onMounted(() => {
     :key="draft.suggestedName"
     :initial-nodes="draft.nodes"
     :paint="draft.paint"
-    :initial-color="settings.color"
+    :initial-fill-color="settings.color"
+    :initial-stroke-color="settings.color"
     :initial-stroke-width="draft.source.strokeWidth ?? settings.strokeWidth"
     :initial-name="draft.suggestedName"
     :initial-library-id="activeLibraryId"

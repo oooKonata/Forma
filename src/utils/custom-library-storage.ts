@@ -25,7 +25,11 @@ export type StoredCustomIcon = {
   aliases: string[]
   paint: IconPaint
   /** Per-icon paint overrides; absent = fall back to the app settings. */
-  color?: string
+  fillColor?: string
+  strokeColor?: string
+  /** 0–1 channel opacities; absent = 1. */
+  fillOpacity?: number
+  strokeOpacity?: number
   strokeWidth?: number
   /** `null` = the icon sits directly under the library's All, not in a category. */
   categoryId: CustomCategoryId | null
@@ -65,6 +69,11 @@ const readColor = (value: unknown): string | undefined =>
 
 const readStrokeWidth = (value: unknown): number | undefined =>
   typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 24
+    ? value
+    : undefined
+
+const readOpacity = (value: unknown): number | undefined =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1
     ? value
     : undefined
 
@@ -171,7 +180,19 @@ const readIcons = (
         ? entry.aliases.filter((alias): alias is string => typeof alias === 'string')
         : [],
       paint: isPaint(entry.paint) ? entry.paint : 'stroke',
-      ...(readColor(entry.color) ? { color: readColor(entry.color) } : {}),
+      // Older builds stored one `color` for both channels; split it on load.
+      ...(readColor(entry.fillColor) ?? readColor(entry.color)
+        ? { fillColor: readColor(entry.fillColor) ?? readColor(entry.color) }
+        : {}),
+      ...(readColor(entry.strokeColor) ?? readColor(entry.color)
+        ? { strokeColor: readColor(entry.strokeColor) ?? readColor(entry.color) }
+        : {}),
+      ...(readOpacity(entry.fillOpacity) !== undefined
+        ? { fillOpacity: readOpacity(entry.fillOpacity) }
+        : {}),
+      ...(readOpacity(entry.strokeOpacity) !== undefined
+        ? { strokeOpacity: readOpacity(entry.strokeOpacity) }
+        : {}),
       ...(readStrokeWidth(entry.strokeWidth) !== undefined
         ? { strokeWidth: readStrokeWidth(entry.strokeWidth) }
         : {}),

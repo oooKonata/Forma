@@ -80,7 +80,10 @@ const hydrate = (
     .toLowerCase(),
   custom: {
     paint: entry.paint,
-    color: entry.color,
+    fillColor: entry.fillColor,
+    strokeColor: entry.strokeColor,
+    fillOpacity: entry.fillOpacity,
+    strokeOpacity: entry.strokeOpacity,
     strokeWidth: entry.strokeWidth,
     categoryId: entry.categoryId,
     libraryId: entry.libraryId,
@@ -94,7 +97,10 @@ export type CustomIconInput = {
   name: string
   nodes: LibraryIcon['nodes']
   paint: IconPaint
-  color?: string
+  fillColor?: string
+  strokeColor?: string
+  fillOpacity?: number
+  strokeOpacity?: number
   strokeWidth?: number
   categoryId: CustomCategoryId | null
   libraryId: LibraryId
@@ -451,7 +457,10 @@ export const useLibraryStore = defineStore('library', () => {
       searchText: [name, categoryLabel].join(' ').toLowerCase(),
       custom: {
         paint: input.paint,
-        color: input.color,
+        fillColor: input.fillColor,
+        strokeColor: input.strokeColor,
+        fillOpacity: input.fillOpacity,
+        strokeOpacity: input.strokeOpacity,
         strokeWidth: input.strokeWidth,
         categoryId,
         libraryId: category?.libraryId ?? libraryId,
@@ -482,7 +491,10 @@ export const useLibraryStore = defineStore('library', () => {
       libraryId: LibraryId
       nodes?: LibraryIcon['nodes']
       paint?: IconPaint
-      color?: string
+      fillColor?: string
+      strokeColor?: string
+      fillOpacity?: number
+      strokeOpacity?: number
       strokeWidth?: number
       source?: CustomIconSource
     },
@@ -532,7 +544,10 @@ export const useLibraryStore = defineStore('library', () => {
               categoryId: category?.id ?? null,
               libraryId,
               paint: input.paint ?? icon.custom.paint,
-              color: input.color ?? icon.custom.color,
+              fillColor: input.fillColor ?? icon.custom.fillColor,
+              strokeColor: input.strokeColor ?? icon.custom.strokeColor,
+              fillOpacity: input.fillOpacity ?? icon.custom.fillOpacity,
+              strokeOpacity: input.strokeOpacity ?? icon.custom.strokeOpacity,
               strokeWidth: input.strokeWidth ?? icon.custom.strokeWidth,
               source: input.source ?? icon.custom.source,
             },
@@ -689,7 +704,18 @@ export const useLibraryStore = defineStore('library', () => {
             nodes: icon.nodes,
             aliases: icon.aliases,
             paint: icon.custom.paint,
-            ...(icon.custom.color !== undefined ? { color: icon.custom.color } : {}),
+            ...(icon.custom.fillColor !== undefined
+              ? { fillColor: icon.custom.fillColor }
+              : {}),
+            ...(icon.custom.strokeColor !== undefined
+              ? { strokeColor: icon.custom.strokeColor }
+              : {}),
+            ...(icon.custom.fillOpacity !== undefined
+              ? { fillOpacity: icon.custom.fillOpacity }
+              : {}),
+            ...(icon.custom.strokeOpacity !== undefined
+              ? { strokeOpacity: icon.custom.strokeOpacity }
+              : {}),
             ...(icon.custom.strokeWidth !== undefined
               ? { strokeWidth: icon.custom.strokeWidth }
               : {}),

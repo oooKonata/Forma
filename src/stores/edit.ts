@@ -81,7 +81,10 @@ export const useEditStore = defineStore('edit', () => {
   const vectorEditDirty = ref(false)
 
   const strokeWidth = ref(2)
-  const color = ref('#1b1a16')
+  const fillColor = ref('#1b1a16')
+  const strokeColor = ref('#1b1a16')
+  const fillOpacity = ref(1)
+  const strokeOpacity = ref(1)
   const paint = ref<IconPaint>('stroke')
   /** Corner radii the next rectangle is born with; each corner is editable. */
   const defaultRadii = ref<RectRadii>(uniformRadii(DEFAULT_RADIUS))
@@ -91,6 +94,7 @@ export const useEditStore = defineStore('edit', () => {
   const sizeLinked = ref(false)
 
   const showGrid = ref(true)
+  const showGuides = ref(true)
   const snap = ref(true)
   const snapStep = ref(0.5)
 
@@ -102,7 +106,10 @@ export const useEditStore = defineStore('edit', () => {
 
   /** Values the icon opened with; the inspector's Reset links restore them. */
   type BaselineSnapshot = {
-    color: string
+    fillColor: string
+    strokeColor: string
+    fillOpacity: number
+    strokeOpacity: number
     strokeWidth: number
     elements: Record<string, EditorElement>
   }
@@ -110,7 +117,10 @@ export const useEditStore = defineStore('edit', () => {
 
   const captureBaseline = (): void => {
     baseline.value = {
-      color: color.value,
+      fillColor: fillColor.value,
+      strokeColor: strokeColor.value,
+      fillOpacity: fillOpacity.value,
+      strokeOpacity: strokeOpacity.value,
       strokeWidth: strokeWidth.value,
       elements: Object.fromEntries(
         elements.value.map((element) => [element.id, clone(element)]),
@@ -137,6 +147,14 @@ export const useEditStore = defineStore('edit', () => {
       selectedIds.value.includes(element.id),
     )
   })
+
+  /**
+   * Whole-object opacity (0–1) of every selected element, defaulting to 1 when
+   * an element carries no explicit opacity. Empty when nothing is selected.
+   */
+  const selectedOpacityValues = computed<number[]>(() =>
+    selectedElements.value.map((element) => element.style?.opacity ?? 1),
+  )
 
   const canUndo = computed(() => past.value.length > 0)
   const canRedo = computed(() => future.value.length > 0)
@@ -301,6 +319,34 @@ export const useEditStore = defineStore('edit', () => {
     if (next.locked === element.locked) return
     snapshot()
     updateElement(id, next)
+  }
+
+  /**
+   * Sets the whole-object opacity (element.style.opacity, 0–1) of every
+   * selected element in one history step. `1` removes the override so the
+   * element reads as fully opaque without a redundant attribute.
+   */
+  const setSelectionOpacity = (opacity: number): void => {
+    const clamped = Math.min(1, Math.max(0, opacity))
+    const rounded = roundThousand(clamped)
+    const targets = elements.value.filter((entry) =>
+      selectedIds.value.includes(entry.id),
+    )
+    if (!targets.length) return
+    let changed = false
+    for (const element of targets) {
+      const next = clone(element)
+      const style = { ...(next.style ?? {}) }
+      if (rounded >= 1 - 0.0005) delete style.opacity
+      else style.opacity = rounded
+      const nextStyle = Object.keys(style).length ? style : undefined
+      const same = (nextStyle?.opacity ?? 1) === (element.style?.opacity ?? 1)
+      if (same) continue
+      changed = true
+      next.style = nextStyle
+      updateElement(element.id, next, false)
+    }
+    if (changed) snapshot()
   }
 
   /**
@@ -999,10 +1045,26 @@ export const useEditStore = defineStore('edit', () => {
     })
   })
 
-  /** True when the document color is the one the icon opened with. */
-  const colorAtBaseline = computed<boolean>(() => {
+  /** True when the document fill colour is the one the icon opened with. */
+  const fillColorAtBaseline = computed<boolean>(() => {
     if (!baseline.value) return true
-    return color.value.toLowerCase() === baseline.value.color.toLowerCase()
+    return fillColor.value.toLowerCase() === baseline.value.fillColor.toLowerCase()
+  })
+
+  /** True when the document stroke colour is the one the icon opened with. */
+  const strokeColorAtBaseline = computed<boolean>(() => {
+    if (!baseline.value) return true
+    return strokeColor.value.toLowerCase() === baseline.value.strokeColor.toLowerCase()
+  })
+
+  const fillOpacityAtBaseline = computed<boolean>(() => {
+    if (!baseline.value) return true
+    return sameNumber(fillOpacity.value, baseline.value.fillOpacity)
+  })
+
+  const strokeOpacityAtBaseline = computed<boolean>(() => {
+    if (!baseline.value) return true
+    return sameNumber(strokeOpacity.value, baseline.value.strokeOpacity)
   })
 
   /** True when the stroke width is the one the icon opened with. */
@@ -1493,8 +1555,20 @@ interface ElementBox {
   }
 
   /** Reset links in the inspector restore the icon's opening values. */
-  const resetColor = (): void => {
-    if (baseline.value) color.value = baseline.value.color
+  const resetFillColor = (): void => {
+    if (baseline.value) fillColor.value = baseline.value.fillColor
+  }
+
+  const resetStrokeColor = (): void => {
+    if (baseline.value) strokeColor.value = baseline.value.strokeColor
+  }
+
+  const resetFillOpacity = (): void => {
+    if (baseline.value) fillOpacity.value = baseline.value.fillOpacity
+  }
+
+  const resetStrokeOpacity = (): void => {
+    if (baseline.value) strokeOpacity.value = baseline.value.strokeOpacity
   }
 
   const resetStroke = (): void => {
@@ -1551,8 +1625,13 @@ interface ElementBox {
     elementsToSvg(
       elements.value.filter((element) => !element.hidden),
       strokeWidth.value,
-      color.value,
-      paint.value,
+      {
+        paint: paint.value,
+        fillColor: fillColor.value,
+        strokeColor: strokeColor.value,
+        fillOpacity: fillOpacity.value,
+        strokeOpacity: strokeOpacity.value,
+      },
     ),
   )
 
@@ -2177,14 +2256,19 @@ interface ElementBox {
     selectedAnchorId,
     selectedAnchorIds,
     selectedElements,
+    selectedOpacityValues,
     tool,
     strokeWidth,
-    color,
+    fillColor,
+    strokeColor,
+    fillOpacity,
+    strokeOpacity,
     paint,
     defaultRadii,
     cornerFieldsVisible,
     sizeLinked,
     showGrid,
+    showGuides,
     snap,
     snapStep,
     penPoints,
@@ -2200,7 +2284,10 @@ interface ElementBox {
     selectionBounds,
     selectionPosition,
     positionAtBaseline,
-    colorAtBaseline,
+    fillColorAtBaseline,
+    strokeColorAtBaseline,
+    fillOpacityAtBaseline,
+    strokeOpacityAtBaseline,
     strokeAtBaseline,
     layoutAtBaseline,
     radiiAtBaseline,
@@ -2239,6 +2326,7 @@ interface ElementBox {
     updateElement,
     setElementHidden,
     setElementLocked,
+    setSelectionOpacity,
     duplicateSelected,
     removeSelected,
     clearAll,
@@ -2283,7 +2371,10 @@ interface ElementBox {
     setVertexPosition,
     baseline,
     captureBaseline,
-    resetColor,
+    resetFillColor,
+    resetStrokeColor,
+    resetFillOpacity,
+    resetStrokeOpacity,
     resetStroke,
     resetLayout,
     resetRadii,

@@ -21,7 +21,11 @@ export const useIconActions = (
       svg: makeSvg(
         current.nodes,
         {
-          color: current.custom?.color ?? settings.color,
+          color: current.custom?.strokeColor ?? settings.color,
+          fillColor: current.custom?.fillColor ?? current.custom?.strokeColor ?? settings.color,
+          strokeColor: current.custom?.strokeColor ?? current.custom?.fillColor ?? settings.color,
+          fillOpacity: current.custom?.fillOpacity ?? 1,
+          strokeOpacity: current.custom?.strokeOpacity ?? 1,
           size: settings.size,
           strokeWidth: current.custom?.strokeWidth ?? settings.strokeWidth,
         },

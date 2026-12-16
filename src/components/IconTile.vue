@@ -18,9 +18,20 @@ const settings = useSettingsStore()
 const { selectedName } = storeToRefs(library)
 
 const iconPaint = computed(() => props.icon.custom?.paint ?? 'stroke')
-const iconColor = computed(
-  () => props.icon.custom?.color ?? settings.color,
+const iconFillColor = computed(
+  () =>
+    props.icon.custom?.fillColor ??
+    props.icon.custom?.strokeColor ??
+    settings.color,
 )
+const iconStrokeColor = computed(
+  () =>
+    props.icon.custom?.strokeColor ??
+    props.icon.custom?.fillColor ??
+    settings.color,
+)
+const iconFillOpacity = computed(() => props.icon.custom?.fillOpacity ?? 1)
+const iconStrokeOpacity = computed(() => props.icon.custom?.strokeOpacity ?? 1)
 const iconStroke = computed(
   () => props.icon.custom?.strokeWidth ?? settings.strokeWidth,
 )
@@ -58,7 +69,11 @@ const onFocus = (event: FocusEvent) => {
       type="button"
       class="tile"
       :style="{
-        '--icon-color': iconColor,
+        '--icon-fill-color': iconFillColor,
+        '--icon-stroke-color': iconStrokeColor,
+        '--icon-fill-opacity': String(iconFillOpacity),
+        '--icon-stroke-opacity': String(iconStrokeOpacity),
+        '--icon-color': iconStrokeColor,
         '--icon-stroke': String(iconStroke),
       }"
       :class="{
@@ -77,9 +92,13 @@ const onFocus = (event: FocusEvent) => {
     >
       <IconGlyph
         :nodes="icon.nodes"
-        :color="iconColor"
+        :color="iconStrokeColor"
         :stroke-width="iconStroke"
         :paint="iconPaint"
+        :fill-color="iconFillColor"
+        :stroke-color="iconStrokeColor"
+        :fill-opacity="iconFillOpacity"
+        :stroke-opacity="iconStrokeOpacity"
       />
     </button>
   </li>
@@ -141,13 +160,15 @@ const onFocus = (event: FocusEvent) => {
   height: var(--icon-size, 24px);
   flex: none;
   overflow: visible;
-  stroke: var(--icon-color, currentColor);
+  stroke: var(--icon-stroke-color, var(--icon-color, currentColor));
   stroke-width: var(--icon-stroke, 2);
+  stroke-opacity: var(--icon-stroke-opacity, 1);
+  fill-opacity: var(--icon-fill-opacity, 1);
 }
 
-/* Filled imports paint their solid shapes with the same colour variable. */
+/* Filled imports paint their solid shapes with the fill colour variable. */
 .tile.is-fill :deep(svg) {
-  fill: var(--icon-color, currentColor);
+  fill: var(--icon-fill-color, var(--icon-color, currentColor));
   stroke: none;
 }
 

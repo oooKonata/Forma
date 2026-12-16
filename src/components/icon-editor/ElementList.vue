@@ -70,17 +70,17 @@ const toggleLocked = (element: EditorElement): void => {
 </script>
 
 <template>
-  <section class="element-list" aria-label="Elements">
+  <section class="layer-list" aria-label="Layers">
     <div class="field-head">
-      <span class="field-label">Elements</span>
-      <span class="element-list__count">{{ elements.length }}</span>
+      <span class="field-label">Layers</span>
+      <span class="layer-list__count">{{ elements.length }}</span>
     </div>
 
-    <ul v-if="rows.length" class="element-list__items">
+    <ul v-if="rows.length" class="layer-list__items">
       <li
         v-for="row in rows"
         :key="row.element.id"
-        class="element-row"
+        class="layer-row"
         :class="{
           'is-active': row.active,
           'is-hidden': row.hidden,
@@ -89,22 +89,22 @@ const toggleLocked = (element: EditorElement): void => {
       >
         <button
           type="button"
-          class="element-row__select"
+          class="layer-row__select"
           :title="row.label"
           :aria-label="`Select ${row.label}`"
           :aria-pressed="row.active"
           @click="selectRow($event, row.element.id)"
         >
-          <span class="element-row__glyph" aria-hidden="true">
+          <span class="layer-row__glyph" aria-hidden="true">
             <UiIcon :name="KIND_META[row.element.kind].icon" :size="14" />
           </span>
-          <span class="element-row__label">{{ row.label }}</span>
+          <span class="layer-row__label">{{ row.label }}</span>
         </button>
 
-        <span class="element-row__actions">
+        <span class="layer-row__actions">
           <button
             type="button"
-            class="element-row__action"
+            class="layer-row__action"
             :disabled="row.index >= elements.length - 1"
             :title="`Bring ${row.label} forward`"
             :aria-label="`Bring ${row.label} forward`"
@@ -114,7 +114,7 @@ const toggleLocked = (element: EditorElement): void => {
           </button>
           <button
             type="button"
-            class="element-row__action"
+            class="layer-row__action"
             :disabled="row.index <= 0"
             :title="`Send ${row.label} backward`"
             :aria-label="`Send ${row.label} backward`"
@@ -124,7 +124,7 @@ const toggleLocked = (element: EditorElement): void => {
           </button>
           <button
             type="button"
-            class="element-row__action"
+            class="layer-row__action"
             :class="{ 'is-on': row.hidden }"
             :title="row.hidden ? `Show ${row.label}` : `Hide ${row.label}`"
             :aria-label="row.hidden ? `Show ${row.label}` : `Hide ${row.label}`"
@@ -135,7 +135,7 @@ const toggleLocked = (element: EditorElement): void => {
           </button>
           <button
             type="button"
-            class="element-row__action"
+            class="layer-row__action"
             :class="{ 'is-on': row.locked }"
             :title="row.locked ? `Unlock ${row.label}` : `Lock ${row.label}`"
             :aria-label="row.locked ? `Unlock ${row.label}` : `Lock ${row.label}`"
@@ -148,14 +148,14 @@ const toggleLocked = (element: EditorElement): void => {
       </li>
     </ul>
 
-    <p v-else class="element-list__empty">No elements yet</p>
+    <p v-else class="layer-list__empty">No layers yet</p>
   </section>
 </template>
 
 <style scoped>
-/* One compact stack above Position: rows scroll inside the column instead of
-   pushing the inspector fields down the page. */
-.element-list {
+/* A layer panel styled after the select dropdown: 32px rows with a flat
+   background highlight and no gaps, so the stack reads as one list. */
+.layer-list {
   display: flex;
   flex: 0 0 auto;
   flex-direction: column;
@@ -177,7 +177,7 @@ const toggleLocked = (element: EditorElement): void => {
   line-height: 16px;
 }
 
-.element-list__count {
+.layer-list__count {
   min-width: 16px;
   color: var(--muted);
   font-family: var(--font-ui);
@@ -187,10 +187,9 @@ const toggleLocked = (element: EditorElement): void => {
   text-align: right;
 }
 
-.element-list__items {
+.layer-list__items {
   display: flex;
   flex-direction: column;
-  gap: 2px;
   max-height: 176px;
   margin: 0;
   padding: 4px;
@@ -204,46 +203,46 @@ const toggleLocked = (element: EditorElement): void => {
   scrollbar-color: rgba(27, 26, 22, 0.2) transparent;
 }
 
-.element-list__items::-webkit-scrollbar {
+.layer-list__items::-webkit-scrollbar {
   width: 4px;
 }
 
-.element-list__items::-webkit-scrollbar-thumb {
+.layer-list__items::-webkit-scrollbar-thumb {
   border-radius: 2px;
   background: rgba(27, 26, 22, 0.18);
 }
 
-.element-row {
+/* One flat row: no gaps, no border on the selected row — only a background. */
+.layer-row {
   display: flex;
   align-items: center;
   gap: 4px;
-  min-height: 28px;
-  padding: 1px 2px 1px 4px;
+  height: 32px;
+  padding: 0 2px 0 4px;
   border-radius: 6px;
   transition: background-color 120ms ease;
 }
 
-.element-row:hover {
+.layer-row:hover {
   background: var(--hover-fill);
 }
 
-.element-row.is-active {
+.layer-row.is-active {
   background: var(--hover-fill);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 
 /* Hidden objects stay in the list but recede; the eye is their affordance. */
-.element-row.is-hidden .element-row__select {
+.layer-row.is-hidden .layer-row__select {
   opacity: 0.45;
 }
 
-.element-row__select {
+.layer-row__select {
   display: flex;
   flex: 1;
   align-items: center;
   gap: 6px;
   min-width: 0;
-  height: 26px;
+  height: 100%;
   padding: 0;
   border: 0;
   background: transparent;
@@ -254,12 +253,12 @@ const toggleLocked = (element: EditorElement): void => {
   cursor: pointer;
 }
 
-.element-row__select:focus-visible {
+.layer-row__select:focus-visible {
   outline: 1px solid var(--accent);
   outline-offset: 1px;
 }
 
-.element-row__glyph {
+.layer-row__glyph {
   display: grid;
   flex: 0 0 auto;
   width: 16px;
@@ -268,13 +267,13 @@ const toggleLocked = (element: EditorElement): void => {
   color: var(--muted);
 }
 
-.element-row__label {
+.layer-row__label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.element-row__actions {
+.layer-row__actions {
   display: flex;
   flex: 0 0 auto;
   align-items: center;
@@ -284,13 +283,13 @@ const toggleLocked = (element: EditorElement): void => {
 }
 
 /* Actions appear on hover/focus, like the inspector's Reset links. */
-.element-row:hover .element-row__actions,
-.element-row:focus-within .element-row__actions,
-.element-row.is-active .element-row__actions {
+.layer-row:hover .layer-row__actions,
+.layer-row:focus-within .layer-row__actions,
+.layer-row.is-active .layer-row__actions {
   opacity: 1;
 }
 
-.element-row__action {
+.layer-row__action {
   display: grid;
   width: 22px;
   height: 22px;
@@ -306,21 +305,21 @@ const toggleLocked = (element: EditorElement): void => {
     color 120ms ease;
 }
 
-.element-row__action:hover:not(:disabled) {
+.layer-row__action:hover:not(:disabled) {
   background: var(--paper-raised);
   color: var(--ink);
 }
 
-.element-row__action.is-on {
+.layer-row__action.is-on {
   color: var(--accent);
 }
 
-.element-row__action:disabled {
+.layer-row__action:disabled {
   cursor: default;
   opacity: 0.25;
 }
 
-.element-list__empty {
+.layer-list__empty {
   margin: 0;
   padding: 10px 12px;
   border: 1px dashed var(--line);
