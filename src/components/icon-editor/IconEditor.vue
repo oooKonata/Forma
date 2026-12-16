@@ -2541,14 +2541,18 @@ onBeforeUnmount(() => {
 .paint-divider {
   flex: 0 0 auto;
   width: 1px;
-  height: 18px;
+  height: 12px;
   background: var(--line);
 }
 
+/* The number column hugs "100" (the widest value), so the divider and "%"
+   stay put while the digits change. */
 .paint-opacity {
   flex: 0 0 auto;
-  width: 34px;
+  width: 24px;
+  min-width: 24px;
   text-align: right;
+  field-sizing: content;
 }
 
 .paint-combo .field-trailing {
