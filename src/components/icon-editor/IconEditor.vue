@@ -25,7 +25,6 @@ import type {
   IconPaint,
   LibraryId,
 } from '@/types/icon'
-import type { ImportWarning } from '@/types/import'
 
 /**
  * One icon editor, shared by /import and /edit (and anything else that needs to
@@ -47,7 +46,6 @@ const props = withDefaults(
     initialStrokeWidth?: number
     /** Import may target the shipped Lucide set; edit stays in user libraries. */
     allowBuiltinLibrary?: boolean
-    warnings?: ImportWarning[]
     /** Ignore this icon when checking duplicate names (rename in place). */
     ignoreName?: string | null
     saveLabel?: string
@@ -58,7 +56,6 @@ const props = withDefaults(
   {
     initialCategoryId: null,
     allowBuiltinLibrary: false,
-    warnings: () => [],
     ignoreName: null,
     saveLabel: 'Save',
     cancelLabel: 'Cancel',
@@ -708,6 +705,16 @@ const ALIGN_ACTIONS = [
 
 const canTransform = computed(() => selectedIds.value.length > 0)
 const canAlign = computed(() => selectedIds.value.length >= 2)
+const canDistribute = computed(() => selectedIds.value.length >= 3)
+
+const DISTRIBUTE_ACTIONS = [
+  { axis: 'x', label: 'Distribute horizontally', icon: 'BetweenVerticalStart' },
+  { axis: 'y', label: 'Distribute vertically', icon: 'BetweenHorizontalStart' },
+] as const
+
+const distributeSelection = (axis: 'x' | 'y'): void => {
+  editor.distributeSelection(axis)
+}
 
 const rotateSelection = (degrees: number): void => {
   editor.rotateSelection(degrees)
@@ -752,91 +759,6 @@ const categoryOptions = computed(() => [
 
 /** The canvas follows the live document. */
 const nodes = computed(() => elementsToNodes(editor.elements))
-
-type EditorWarning = { code: string; message: string }
-
-const GRID_STEP = 0.5
-const BOX_SIZE = 24
-const BOX_EPSILON = 0.05
-
-const onGrid = (value: number): boolean =>
-  Math.abs(value / GRID_STEP - Math.round(value / GRID_STEP)) < 1e-6
-
-const offGridPoints = (): number[] => {
-  const points: number[] = []
-  for (const element of elements.value) {
-    if (element.hidden) continue
-    if (element.kind === 'line') {
-      points.push(element.x1, element.y1, element.x2, element.y2)
-    } else if (element.kind === 'rect') {
-      points.push(
-        element.x,
-        element.y,
-        element.x + element.width,
-        element.y + element.height,
-      )
-    } else if (element.kind === 'circle') {
-      points.push(
-        element.cx - element.r,
-        element.cy - element.r,
-        element.cx + element.r,
-        element.cy + element.r,
-      )
-    } else {
-      for (const command of element.commands) {
-        points.push(...command.params.slice(-2))
-      }
-    }
-  }
-  return points
-}
-
-/** Consistency checks for the artwork itself, on top of the importer's notes. */
-const geometryWarnings = computed<EditorWarning[]>(() => {
-  const list: EditorWarning[] = []
-
-  if (
-    paint.value === 'stroke' &&
-    Math.abs(strokeWidth.value - 2) > 0.001
-  ) {
-    list.push({
-      code: 'stroke-not-2',
-      message: `Stroke is not 2 (currently ${Number(strokeWidth.value.toFixed(2))}).`,
-    })
-  }
-
-  const outside = elements.value.some((element) => {
-    if (element.hidden) return false
-    const bounds = editor.boundsOf(element)
-    if (!bounds) return false
-    return (
-      bounds.x < -BOX_EPSILON ||
-      bounds.y < -BOX_EPSILON ||
-      bounds.x + bounds.width > BOX_SIZE + BOX_EPSILON ||
-      bounds.y + bounds.height > BOX_SIZE + BOX_EPSILON
-    )
-  })
-  if (outside) {
-    list.push({
-      code: 'outside-box',
-      message: 'Geometry outside the 24×24 box.',
-    })
-  }
-
-  if (offGridPoints().some((value) => !onGrid(value))) {
-    list.push({
-      code: 'off-grid',
-      message: 'Points off the 0.5 grid.',
-    })
-  }
-
-  return list
-})
-
-const allWarnings = computed<EditorWarning[]>(() => [
-  ...props.warnings,
-  ...geometryWarnings.value,
-])
 
 /**
  * Dirty compares the live document against the state the editor opened with,
@@ -1197,6 +1119,19 @@ onBeforeUnmount(() => {
               @click="flipSelection('vertical')"
             >
               <UiIcon name="FlipVertical" :size="16" :stroke-width="2" />
+            </button>
+            <span class="row-divider" aria-hidden="true" />
+            <button
+              v-for="action in DISTRIBUTE_ACTIONS"
+              :key="action.axis"
+              type="button"
+              class="icon-button"
+              :disabled="!canDistribute"
+              :title="action.label"
+              :aria-label="action.label"
+              @click="distributeSelection(action.axis)"
+            >
+              <UiIcon :name="action.icon" :size="16" :stroke-width="2" />
             </button>
           </div>
         </div>
@@ -1720,14 +1655,6 @@ onBeforeUnmount(() => {
             {{ props.saveError }}
           </p>
 
-          <ul v-if="allWarnings.length" class="warnings">
-            <li
-              v-for="(warning, index) in allWarnings"
-              :key="`${warning.code}-${index}`"
-            >
-              {{ warning.message }}
-            </li>
-          </ul>
 
           <div class="field-stack">
             <label class="field">
@@ -1812,13 +1739,6 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="form-actions">
-            <button
-              type="button"
-              class="ghost export-trigger"
-              @click="exportOpen = true"
-            >
-              Export
-            </button>
             <button type="button" class="ghost" @click="cancel">
               {{ cancelLabel }}
             </button>
@@ -1826,6 +1746,16 @@ onBeforeUnmount(() => {
               {{ saveLabel }}
             </button>
           </div>
+        </div>
+        <div class="editor-save__footer">
+          <button
+            type="button"
+            class="export-button"
+            @click="exportOpen = true"
+          >
+            <UiIcon name="Download" :size="16" :stroke-width="2" />
+            <span>Export</span>
+          </button>
         </div>
       </form>
       <OverlayScrollbar :target="formViewport" />
@@ -2265,6 +2195,39 @@ onBeforeUnmount(() => {
   padding: 24px 24px 0;
 }
 
+/* Export stays glued to the bottom of the column like Upload on the library. */
+.editor-save__footer {
+  flex: 0 0 auto;
+  padding: 0 24px 24px;
+}
+
+.export-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  height: 36px;
+  padding: 0 15px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper-card);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-body);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.export-button:hover {
+  border-color: var(--line-strong);
+  background: var(--paper-raised);
+}
+
 .editor-stage {
   position: relative;
   display: flex;
@@ -2330,20 +2293,6 @@ onBeforeUnmount(() => {
   gap: 16px;
 }
 
-.warnings {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  width: 100%;
-  margin: 0 0 12px;
-  padding: 12px 14px;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--accent) 7%, transparent);
-  color: var(--ink);
-  font-size: 12px;
-  line-height: 1.5;
-  list-style: none;
-}
 
 .field {
   display: flex;

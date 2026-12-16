@@ -144,7 +144,6 @@ onMounted(() => {
     :initial-stroke-width="draft.source.strokeWidth ?? settings.strokeWidth"
     :initial-name="draft.suggestedName"
     :initial-library-id="activeLibraryId"
-    :warnings="draft.warnings"
     :save-error="saveError"
     allow-builtin-library
     save-label="Save"

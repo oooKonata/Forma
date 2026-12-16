@@ -19,7 +19,6 @@ const {
   canUndo,
   canRedo,
   selected,
-  selectedIds,
   elements,
   showGrid,
   showGuides,
@@ -66,36 +65,6 @@ const chooseEditTool = (key: EditToolKey): void => {
 
 /** The point tools beyond Move are placeholders; the canvas only ships Move. */
 const isPlannedTool = (key: EditToolKey): boolean => key !== 'move'
-
-/** Object transforms and layer order: counts drive the disabled states. */
-const selectionCount = computed(() => selectedIds.value.length)
-const canTransform = computed(() => selectionCount.value > 0)
-const canAlign = computed(() => selectionCount.value >= 2)
-const canDistribute = computed(() => selectionCount.value >= 3)
-
-const rotate = (degrees: number): void => store.rotateSelection(degrees)
-const flip = (axis: 'horizontal' | 'vertical'): void => store.flipSelection(axis)
-
-const align = (
-  mode: 'left' | 'center-x' | 'right' | 'top' | 'center-y' | 'bottom',
-): void => store.alignSelection(mode)
-
-const distribute = (axis: 'x' | 'y'): void =>
-  store.distributeSelection(axis)
-
-const ALIGN_ACTIONS = [
-  { mode: 'left', label: 'Align left', icon: 'AlignStartVertical' },
-  { mode: 'center-x', label: 'Align horizontal centers', icon: 'AlignCenterVertical' },
-  { mode: 'right', label: 'Align right', icon: 'AlignEndVertical' },
-  { mode: 'top', label: 'Align top', icon: 'AlignStartHorizontal' },
-  { mode: 'center-y', label: 'Align vertical centers', icon: 'AlignCenterHorizontal' },
-  { mode: 'bottom', label: 'Align bottom', icon: 'AlignEndHorizontal' },
-] as const
-
-const DISTRIBUTE_ACTIONS = [
-  { axis: 'x', label: 'Distribute horizontally', icon: 'BetweenVerticalStart' },
-  { axis: 'y', label: 'Distribute vertically', icon: 'BetweenHorizontalStart' },
-] as const
 
 /** Point editing only applies to paths and lines. */
 const canEditVector = computed(() => Boolean(selected.value))
@@ -304,130 +273,6 @@ const display = (value: number): string =>
       </div>
     </div>
 
-    <div
-      v-if="!vectorEditing"
-      class="toolbar-row toolbar-edit"
-      role="toolbar"
-      aria-label="Transform"
-    >
-      <div class="tool-cluster">
-        <button
-          type="button"
-          class="tool-button"
-          title="Rotate left 90°"
-          aria-label="Rotate left 90 degrees"
-          :disabled="!canTransform"
-          @click="rotate(-90)"
-        >
-          <UiIcon name="RotateCcw" :size="16" :stroke-width="2" />
-        </button>
-        <button
-          type="button"
-          class="tool-button"
-          title="Rotate right 90°"
-          aria-label="Rotate right 90 degrees"
-          :disabled="!canTransform"
-          @click="rotate(90)"
-        >
-          <UiIcon name="RotateCw" :size="16" :stroke-width="2" />
-        </button>
-        <button
-          type="button"
-          class="tool-button"
-          title="Flip horizontal"
-          aria-label="Flip horizontal"
-          :disabled="!canTransform"
-          @click="flip('horizontal')"
-        >
-          <UiIcon name="FlipHorizontal" :size="16" :stroke-width="2" />
-        </button>
-        <button
-          type="button"
-          class="tool-button"
-          title="Flip vertical"
-          aria-label="Flip vertical"
-          :disabled="!canTransform"
-          @click="flip('vertical')"
-        >
-          <UiIcon name="FlipVertical" :size="16" :stroke-width="2" />
-        </button>
-      </div>
-
-      <span class="divider" aria-hidden="true" />
-
-      <div class="tool-cluster" role="group" aria-label="Align">
-        <button
-          v-for="action in ALIGN_ACTIONS"
-          :key="action.mode"
-          type="button"
-          class="tool-button"
-          :title="action.label"
-          :aria-label="action.label"
-          :disabled="!canAlign"
-          @click="align(action.mode)"
-        >
-          <UiIcon :name="action.icon" :size="16" :stroke-width="2" />
-        </button>
-      </div>
-
-      <span class="divider" aria-hidden="true" />
-
-      <div class="tool-cluster" role="group" aria-label="Distribute and layer">
-        <button
-          v-for="action in DISTRIBUTE_ACTIONS"
-          :key="action.axis"
-          type="button"
-          class="tool-button"
-          :title="action.label"
-          :aria-label="action.label"
-          :disabled="!canDistribute"
-          @click="distribute(action.axis)"
-        >
-          <UiIcon :name="action.icon" :size="16" :stroke-width="2" />
-        </button>
-        <button
-          type="button"
-          class="tool-button"
-          title="Bring forward"
-          aria-label="Bring forward"
-          :disabled="!canTransform"
-          @click="store.raiseSelection()"
-        >
-          <UiIcon name="ArrowUp" :size="16" :stroke-width="2" />
-        </button>
-        <button
-          type="button"
-          class="tool-button"
-          title="Send backward"
-          aria-label="Send backward"
-          :disabled="!canTransform"
-          @click="store.lowerSelection()"
-        >
-          <UiIcon name="ArrowDown" :size="16" :stroke-width="2" />
-        </button>
-        <button
-          type="button"
-          class="tool-button"
-          title="Bring to front"
-          aria-label="Bring to front"
-          :disabled="!canTransform"
-          @click="store.bringSelectionToFront()"
-        >
-          <UiIcon name="BringToFront" :size="16" :stroke-width="2" />
-        </button>
-        <button
-          type="button"
-          class="tool-button"
-          title="Send to back"
-          aria-label="Send to back"
-          :disabled="!canTransform"
-          @click="store.sendSelectionToBack()"
-        >
-          <UiIcon name="SendToBack" :size="16" :stroke-width="2" />
-        </button>
-      </div>
-    </div>
-
     <div v-if="showProps" class="toolbar-row toolbar-props">
       <label class="range-field">
         <span class="range-label">Stroke</span>
@@ -497,11 +342,6 @@ const display = (value: number): string =>
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.toolbar-edit {
-  margin-top: 8px;
-  flex-wrap: wrap;
 }
 
 .toolbar-props {
