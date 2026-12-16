@@ -1038,6 +1038,19 @@ onBeforeUnmount(() => {
             >
               <UiIcon :name="action.icon" :size="16" :stroke-width="2" />
             </button>
+            <span class="row-divider" aria-hidden="true" />
+            <button
+              v-for="action in DISTRIBUTE_ACTIONS"
+              :key="action.axis"
+              type="button"
+              class="icon-button"
+              :disabled="!canDistribute"
+              :title="action.label"
+              :aria-label="action.label"
+              @click="distributeSelection(action.axis)"
+            >
+              <UiIcon :name="action.icon" :size="16" :stroke-width="2" />
+            </button>
           </div>
 
           <div class="size-row">
@@ -1119,19 +1132,6 @@ onBeforeUnmount(() => {
               @click="flipSelection('vertical')"
             >
               <UiIcon name="FlipVertical" :size="16" :stroke-width="2" />
-            </button>
-            <span class="row-divider" aria-hidden="true" />
-            <button
-              v-for="action in DISTRIBUTE_ACTIONS"
-              :key="action.axis"
-              type="button"
-              class="icon-button"
-              :disabled="!canDistribute"
-              :title="action.label"
-              :aria-label="action.label"
-              @click="distributeSelection(action.axis)"
-            >
-              <UiIcon :name="action.icon" :size="16" :stroke-width="2" />
             </button>
           </div>
         </div>
@@ -2477,6 +2477,21 @@ onBeforeUnmount(() => {
   flex: 0 0 auto;
   align-items: center;
   gap: 2px;
+}
+
+/* Eight align + distribute buttons share one row: tighter cells keep the
+   whole set inside the sidebar without wrapping. */
+.align-row {
+  gap: 0;
+}
+
+.align-row .icon-button {
+  width: 24px;
+  height: 24px;
+}
+
+.align-row .row-divider {
+  margin: 0 2px;
 }
 
 .row-divider {

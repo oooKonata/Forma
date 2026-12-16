@@ -2313,12 +2313,6 @@ const elementClass = (id: string): string => {
   outline: none;
 }
 
-/* Only keyboard focus earns the ring; a pointer click never shows it. */
-.edit-canvas:focus-visible {
-  outline: 2px solid #0d99ff;
-  outline-offset: 2px;
-}
-
 /* The frame owns the chrome, so the canvas keeps breathing room on every
    side and edge handles are never clipped by the panel. */
 .canvas-frame {
