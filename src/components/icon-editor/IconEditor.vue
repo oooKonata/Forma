@@ -10,7 +10,6 @@ import EditToolbar from '@/components/edit/EditToolbar.vue'
 import ElementList from '@/components/icon-editor/ElementList.vue'
 import ExportDialog from '@/components/icon-editor/ExportDialog.vue'
 import UiIcon from '@/components/UiIcon.vue'
-import { useToast } from '@/composables/useToast'
 import {
   STROKE_MAX,
   STROKE_MIN,
@@ -93,7 +92,6 @@ const emit = defineEmits<{
 const library = useLibraryStore()
 const settings = useSettingsStore()
 const editor = useEditStore()
-const toast = useToast()
 const { customCategories, libraries, customLibraries } = storeToRefs(library)
 const {
   fillColor,
@@ -411,15 +409,6 @@ const addStrokeChannel = (): void => {
   editor.addChannel('stroke')
 }
 
-/* ---- path / stroke detail controls ---- */
-const centerSelection = (): void => {
-  if (editor.centerContent()) {
-    toast.showToast('Centered artwork in the 24 × 24 artboard.', 'success')
-  } else if (!elements.value.some((element) => !element.hidden)) {
-    toast.showToast('Nothing to center.')
-  }
-}
-
 /**
  * Multi-selection size reads from the union box. When the selected objects have
  * different individual sizes the field shows an em dash instead of lying about
@@ -686,36 +675,6 @@ const onVertexKeydown = (axis: 'x' | 'y', event: KeyboardEvent): void => {
 
 const toggleCorners = () => {
   editor.setCornerFieldsVisible(!cornerFieldsVisible.value)
-}
-
-const ALIGN_ACTIONS = [
-  { mode: 'left', label: 'Align left', icon: 'AlignStartVertical' },
-  { mode: 'center-x', label: 'Align horizontal centers', icon: 'AlignCenterVertical' },
-  { mode: 'right', label: 'Align right', icon: 'AlignEndVertical' },
-  { mode: 'top', label: 'Align top', icon: 'AlignStartHorizontal' },
-  { mode: 'center-y', label: 'Align vertical centers', icon: 'AlignCenterHorizontal' },
-  { mode: 'bottom', label: 'Align bottom', icon: 'AlignEndHorizontal' },
-] as const
-
-const canTransform = computed(() => selectedIds.value.length > 0)
-const canAlign = computed(() => selectedIds.value.length >= 2)
-const canDistribute = computed(() => selectedIds.value.length >= 3)
-
-const DISTRIBUTE_ACTIONS = [
-  { axis: 'x', label: 'Distribute horizontally', icon: 'BetweenVerticalStart' },
-  { axis: 'y', label: 'Distribute vertically', icon: 'BetweenHorizontalStart' },
-] as const
-
-const distributeSelection = (axis: 'x' | 'y'): void => {
-  editor.distributeSelection(axis)
-}
-
-const rotateSelection = (degrees: number): void => {
-  editor.rotateSelection(degrees)
-}
-
-const flipSelection = (axis: 'horizontal' | 'vertical'): void => {
-  editor.flipSelection(axis)
 }
 
 const destinationOptions = computed(() => {
@@ -1042,45 +1001,6 @@ onBeforeUnmount(() => {
             <span class="section-title">Position</span>
           </div>
 
-          <div class="align-row" role="group" aria-label="Align selection">
-            <button
-              v-for="action in ALIGN_ACTIONS.slice(0, 3)"
-              :key="action.mode"
-              type="button"
-              class="icon-button"
-              :disabled="!canAlign"
-              :title="action.label"
-              :aria-label="action.label"
-              @click="editor.alignSelection(action.mode)"
-            >
-              <UiIcon :name="action.icon" :size="16" :stroke-width="2" />
-            </button>
-            <button
-              v-for="action in ALIGN_ACTIONS.slice(3)"
-              :key="action.mode"
-              type="button"
-              class="icon-button"
-              :disabled="!canAlign"
-              :title="action.label"
-              :aria-label="action.label"
-              @click="editor.alignSelection(action.mode)"
-            >
-              <UiIcon :name="action.icon" :size="16" :stroke-width="2" />
-            </button>
-            <button
-              v-for="action in DISTRIBUTE_ACTIONS"
-              :key="action.axis"
-              type="button"
-              class="icon-button"
-              :disabled="!canDistribute"
-              :title="action.label"
-              :aria-label="action.label"
-              @click="distributeSelection(action.axis)"
-            >
-              <UiIcon :name="action.icon" :size="16" :stroke-width="2" />
-            </button>
-          </div>
-
           <div class="size-row">
             <label class="input-box" :class="{ 'is-disabled': !hasSelection }">
               <div class="field-leading">
@@ -1124,58 +1044,6 @@ onBeforeUnmount(() => {
             </label>
           </div>
 
-          <div class="transform-row" role="group" aria-label="Transform selection">
-            <button
-              type="button"
-              class="icon-button"
-              :disabled="!canTransform"
-              title="Rotate 90° counterclockwise"
-              aria-label="Rotate 90° counterclockwise"
-              @click="rotateSelection(-90)"
-            >
-              <UiIcon name="RotateCcw" :size="16" :stroke-width="2" />
-            </button>
-            <button
-              type="button"
-              class="icon-button"
-              :disabled="!canTransform"
-              title="Rotate 90° clockwise"
-              aria-label="Rotate 90° clockwise"
-              @click="rotateSelection(90)"
-            >
-              <UiIcon name="RotateCw" :size="16" :stroke-width="2" />
-            </button>
-            <button
-              type="button"
-              class="icon-button"
-              :disabled="!canTransform"
-              title="Flip horizontal"
-              aria-label="Flip horizontal"
-              @click="flipSelection('horizontal')"
-            >
-              <UiIcon name="FlipHorizontal" :size="16" :stroke-width="2" />
-            </button>
-            <button
-              type="button"
-              class="icon-button"
-              :disabled="!canTransform"
-              title="Flip vertical"
-              aria-label="Flip vertical"
-              @click="flipSelection('vertical')"
-            >
-              <UiIcon name="FlipVertical" :size="16" :stroke-width="2" />
-            </button>
-            <button
-              type="button"
-              class="icon-button"
-              :disabled="!elements.length"
-              title="Center artwork in the 24 × 24 artboard"
-              aria-label="Center artwork in the artboard"
-              @click="centerSelection"
-            >
-              <UiIcon name="Crosshair" :size="16" :stroke-width="2" />
-            </button>
-          </div>
         </div>
 
         <div v-if="editingVector" class="field">
@@ -2022,7 +1890,7 @@ onBeforeUnmount(() => {
   padding: 0;
   place-items: center;
   border: 0;
-  border-radius: 6px;
+  border-radius: 4px;
   background: transparent;
   cursor: pointer;
 }
@@ -2030,7 +1898,7 @@ onBeforeUnmount(() => {
 .color-swatch__fill {
   width: 100%;
   height: 100%;
-  border-radius: 6px;
+  border-radius: 4px;
 }
 
 .color-hex {
@@ -2451,36 +2319,6 @@ onBeforeUnmount(() => {
   line-height: 16px;
 }
 
-.align-row,
-.transform-row {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 2px;
-}
-
-/* Eight align + distribute buttons share one row: tighter cells keep the
-   whole set inside the sidebar without wrapping. */
-.align-row,
-.transform-row {
-  gap: 0;
-}
-
-.align-row .icon-button,
-.transform-row .icon-button {
-  flex: 1 1 0;
-  width: 32px;
-  min-width: 0;
-  height: 32px;
-}
-
-.transform-row {
-  justify-content: flex-start;
-}
-
-.transform-row .icon-button {
-  flex: 0 0 32px;
-}
 
 .icon-button {
   display: grid;

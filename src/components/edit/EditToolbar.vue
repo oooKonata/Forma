@@ -9,6 +9,7 @@ const store = useEditStore()
 const {
   tool,
   selected,
+  selectedIds,
   showGrid,
   showGuides,
   snap,
@@ -63,6 +64,24 @@ const setTool = (next: EditorTool): void => {
   store.penCancel()
   store.setTool(next)
 }
+
+const ALIGN_ACTIONS = [
+  { mode: 'left', label: 'Align left', icon: 'AlignStartVertical' },
+  { mode: 'center-x', label: 'Align horizontal centers', icon: 'AlignCenterVertical' },
+  { mode: 'right', label: 'Align right', icon: 'AlignEndVertical' },
+  { mode: 'top', label: 'Align top', icon: 'AlignStartHorizontal' },
+  { mode: 'center-y', label: 'Align vertical centers', icon: 'AlignCenterHorizontal' },
+  { mode: 'bottom', label: 'Align bottom', icon: 'AlignEndHorizontal' },
+] as const
+
+const DISTRIBUTE_ACTIONS = [
+  { axis: 'x', label: 'Distribute horizontally', icon: 'BetweenVerticalStart' },
+  { axis: 'y', label: 'Distribute vertically', icon: 'BetweenHorizontalStart' },
+] as const
+
+const canTransform = computed(() => selectedIds.value.length > 0)
+const canAlign = computed(() => selectedIds.value.length >= 2)
+const canDistribute = computed(() => selectedIds.value.length >= 3)
 </script>
 
 <template>
@@ -87,6 +106,61 @@ const setTool = (next: EditorTool): void => {
           </button>
         </div>
 
+        <template v-if="selectedIds.length">
+          <span class="divider" aria-hidden="true" />
+
+          <div
+            class="tool-cluster transform-cluster"
+            role="group"
+            aria-label="Align and transform selection"
+          >
+            <button
+              v-for="action in ALIGN_ACTIONS"
+              :key="action.mode"
+              type="button"
+              class="tool-button"
+              :disabled="!canAlign"
+              :title="action.label"
+              :aria-label="action.label"
+              @click="store.alignSelection(action.mode)"
+            >
+              <UiIcon :name="action.icon" :size="16" :stroke-width="2" />
+            </button>
+            <button
+              v-for="action in DISTRIBUTE_ACTIONS"
+              :key="action.axis"
+              type="button"
+              class="tool-button"
+              :disabled="!canDistribute"
+              :title="action.label"
+              :aria-label="action.label"
+              @click="store.distributeSelection(action.axis)"
+            >
+              <UiIcon :name="action.icon" :size="16" :stroke-width="2" />
+            </button>
+            <span class="divider" aria-hidden="true" />
+            <button
+              type="button"
+              class="tool-button"
+              :disabled="!canTransform"
+              title="Flip horizontal"
+              aria-label="Flip horizontal"
+              @click="store.flipSelection('horizontal')"
+            >
+              <UiIcon name="FlipHorizontal" :size="16" :stroke-width="2" />
+            </button>
+            <button
+              type="button"
+              class="tool-button"
+              :disabled="!canTransform"
+              title="Flip vertical"
+              aria-label="Flip vertical"
+              @click="store.flipSelection('vertical')"
+            >
+              <UiIcon name="FlipVertical" :size="16" :stroke-width="2" />
+            </button>
+          </div>
+        </template>
       </template>
 
       <template v-else>
@@ -264,5 +338,21 @@ const setTool = (next: EditorTool): void => {
 
 .spacer {
   flex: 1;
+}
+
+/* Align, distribute and flip ride in the canvas toolbar; 28px cells keep the
+   full set on one line beside the tools. */
+.transform-cluster {
+  gap: 2px;
+}
+
+.transform-cluster .tool-button {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+}
+
+.transform-cluster .divider {
+  margin: 0 2px;
 }
 </style>
