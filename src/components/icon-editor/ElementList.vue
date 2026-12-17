@@ -205,9 +205,9 @@ const toggleLocked = (element: EditorElement): void => {
   flex-direction: column;
   margin: 0;
   padding: 3px;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: 8px;
-  background: var(--paper-card);
+  background: var(--field-fill, rgba(27, 26, 22, 0.055));
   list-style: none;
 }
 
@@ -324,8 +324,9 @@ const toggleLocked = (element: EditorElement): void => {
 .layer-list__empty {
   margin: 0;
   padding: 10px 12px;
-  border: 1px dashed var(--line);
+  border: 1px solid transparent;
   border-radius: 8px;
+  background: var(--field-fill, rgba(27, 26, 22, 0.055));
   color: var(--muted);
   font-family: var(--font-ui);
   font-size: var(--text-small);
