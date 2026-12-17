@@ -27,7 +27,6 @@ import type {
   IconPaint,
   LibraryId,
 } from '@/types/icon'
-import type { PathElement } from '@/types/editor'
 
 /**
  * One icon editor, shared by /import and /edit (and anything else that needs to
@@ -413,34 +412,6 @@ const addStrokeChannel = (): void => {
 }
 
 /* ---- path / stroke detail controls ---- */
-const selectedPathElements = computed(() =>
-  selectedIds.value
-    .map((id) => elements.value.find((element) => element.id === id))
-    .filter((element): element is PathElement => element?.kind === 'path'),
-)
-const hasPathSelection = computed(() => selectedPathElements.value.length > 0)
-const selectedPathsClosed = computed(() => {
-  const paths = selectedPathElements.value
-  if (!paths.length) return false
-  return paths.every((path) => path.commands[path.commands.length - 1]?.type === 'Z')
-})
-const closePathLabel = computed(() =>
-  selectedPathsClosed.value ? 'Open path' : 'Close path',
-)
-const canSimplifyPaths = computed(() =>
-  selectedPathElements.value.some((path) => !(path.rawD && !path.commands.length)),
-)
-const simplifySelection = (): void => {
-  const removed = editor.simplifySelectedPaths()
-  if (removed > 0) {
-    toast.showToast(
-      `Simplified paths — removed ${removed} redundant command${removed === 1 ? '' : 's'}.`,
-      'success',
-    )
-  } else {
-    toast.showToast('Paths are already as simple as possible.')
-  }
-}
 const centerSelection = (): void => {
   if (editor.centerContent()) {
     toast.showToast('Centered artwork in the 24 × 24 artboard.', 'success')
@@ -711,20 +682,6 @@ const onVertexKeydown = (axis: 'x' | 'y', event: KeyboardEvent): void => {
     revert: () => vertexPoint(axis),
     apply: (value) => editor.setSelectedPointsPosition(axis, value),
   })
-}
-
-/** One labelled toggle: the current mode is the button's own label. */
-const pointsSmoothLabel = computed(() => {
-  if (editor.selectedPointsSmoothMixed) return 'Mixed'
-  return editor.selectedPointsSmooth ? 'Smooth' : 'Corner'
-})
-
-const togglePointsSmooth = (): void => {
-  editor.togglePointsSmooth()
-}
-
-const removePoints = (): void => {
-  editor.deleteSelectedPoints()
 }
 
 const toggleCorners = () => {
@@ -1275,53 +1232,6 @@ onBeforeUnmount(() => {
             </label>
           </div>
 
-          <div class="point-actions">
-            <button
-              type="button"
-              class="point-action"
-              :disabled="!editor.selectedPoints.length"
-              :aria-pressed="editor.selectedPointsSmooth"
-              :title="`Toggle point type (${pointsSmoothLabel})`"
-              @click="togglePointsSmooth"
-            >
-              <UiIcon
-                :name="editor.selectedPointsSmooth ? 'Spline' : 'CornerDownRight'"
-                :size="14"
-                :stroke-width="2"
-              />
-              <span>{{ pointsSmoothLabel }}</span>
-            </button>
-            <button
-              type="button"
-              class="point-action"
-              :disabled="!editor.selectedPoints.length"
-              title="Delete selected point"
-              @click="removePoints"
-            >
-              <UiIcon name="Trash" :size="14" :stroke-width="2" />
-              <span>Delete point</span>
-            </button>
-            <button
-              type="button"
-              class="point-action"
-              :disabled="!hasPathSelection"
-              title="Close or open the selected path"
-              @click="editor.toggleSelectedPathClosed()"
-            >
-              <UiIcon name="Circle" :size="14" :stroke-width="2" />
-              <span>{{ closePathLabel }}</span>
-            </button>
-            <button
-              type="button"
-              class="point-action"
-              :disabled="!canSimplifyPaths"
-              title="Remove redundant points and smooth the path"
-              @click="simplifySelection"
-            >
-              <UiIcon name="Minimize2" :size="14" :stroke-width="2" />
-              <span>Simplify</span>
-            </button>
-          </div>
         </div>
 
         <div class="panel-section">
@@ -2147,47 +2057,6 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
-}
-
-/* Layout adds the link toggle beside the two size fields. */
-.point-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 8px;
-}
-
-/* Point type and deletion share the corner-toggle footprint. */
-.point-action {
-  display: inline-flex;
-  flex: 1;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--paper-card);
-  color: var(--ink);
-  font-family: var(--font-ui);
-  font-size: var(--text-small);
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    border-color 140ms ease,
-    background-color 140ms ease,
-    color 140ms ease;
-}
-
-.point-action:hover:not(:disabled) {
-  border-color: var(--line-strong);
-  background: var(--hover-fill);
-}
-
-.point-action:disabled {
-  color: var(--muted);
-  cursor: default;
-  opacity: 0.4;
 }
 
 .size-row.is-layout {
