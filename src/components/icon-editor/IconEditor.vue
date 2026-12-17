@@ -1850,7 +1850,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--paper-card);
-  color: var(--muted);
+  color: var(--ink);
   cursor: pointer;
   transition:
     border-color 140ms ease,
@@ -1898,7 +1898,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--paper-card);
-  color: var(--muted);
+  color: var(--ink);
   cursor: pointer;
   transition:
     border-color 140ms ease,
@@ -2322,8 +2322,8 @@ onBeforeUnmount(() => {
   place-items: center;
   border: 1px dashed var(--line);
   border-radius: 8px;
-  background: transparent;
-  color: var(--muted);
+  background: var(--paper-card);
+  color: var(--ink);
   cursor: pointer;
   transition:
     border-color 140ms ease,
@@ -2345,7 +2345,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--paper-card);
-  color: var(--muted);
+  color: var(--ink);
   cursor: pointer;
   transition:
     border-color 140ms ease,
