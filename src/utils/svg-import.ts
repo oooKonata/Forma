@@ -78,8 +78,6 @@ type Inherited = {
   stroke: string | null
   fillRule: string | null
   strokeWidth: number | null
-  strokeLinecap: string | null
-  strokeLinejoin: string | null
   opacity: number
   strokeOpacity: number
   fillOpacity: number
@@ -90,8 +88,6 @@ type Shape = Projected & {
   stroke: string | null
   /** Effective stroke width in artwork units (element transform applied). */
   strokeWidth: number | null
-  strokeLinecap: string | null
-  strokeLinejoin: string | null
   /** Cumulative opacity, 0–1. */
   opacity: number
   strokeOpacity: number
@@ -152,8 +148,6 @@ const parseOpacity = (value: string | null, parent: number): number => {
   return parent * Math.min(1, Math.max(0, parsed))
 }
 
-const CAPS = new Set(['butt', 'round', 'square'])
-const JOINS = new Set(['miter', 'round', 'bevel'])
 
 const toAbsoluteSegments = (d: string): Segment[] => {
   const commands = parsePath(d)
@@ -795,8 +789,6 @@ export const importSvg = (
         stroke: attribute(child, 'stroke', inherited.stroke, style),
         fillRule: attribute(child, 'fill-rule', inherited.fillRule, style),
         strokeWidth: ownWidth ?? inherited.strokeWidth,
-        strokeLinecap: attribute(child, 'stroke-linecap', inherited.strokeLinecap, style),
-        strokeLinejoin: attribute(child, 'stroke-linejoin', inherited.strokeLinejoin, style),
         opacity: parseOpacity(
           attribute(child, 'opacity', null, style),
           inherited.opacity,
@@ -840,16 +832,11 @@ export const importSvg = (
         if (isVisiblePaint(stroke)) strokedWidth ??= effectiveWidth
       }
 
-      const cap = (paint.strokeLinecap ?? 'butt').toLowerCase()
-      const join = (paint.strokeLinejoin ?? 'miter').toLowerCase()
-
       shapes.push({
         ...projected,
         fill: isVisiblePaint(fill) ? fill.trim() : null,
         stroke: isVisiblePaint(stroke) ? stroke.trim() : null,
         strokeWidth: isVisiblePaint(stroke) ? effectiveWidth : null,
-        strokeLinecap: CAPS.has(cap) ? cap : 'butt',
-        strokeLinejoin: JOINS.has(join) ? join : 'miter',
         opacity: paint.opacity,
         strokeOpacity: paint.strokeOpacity,
         fillOpacity: paint.fillOpacity,
@@ -872,8 +859,6 @@ export const importSvg = (
       stroke: attribute(root, 'stroke', null, rootStyle),
       fillRule: attribute(root, 'fill-rule', null, rootStyle),
       strokeWidth: rootStrokeWidth,
-      strokeLinecap: attribute(root, 'stroke-linecap', null, rootStyle),
-      strokeLinejoin: attribute(root, 'stroke-linejoin', null, rootStyle),
       opacity: parseOpacity(attribute(root, 'opacity', null, rootStyle), 1),
       strokeOpacity: parseOpacity(
         attribute(root, 'stroke-opacity', null, rootStyle),
@@ -946,12 +931,6 @@ export const importSvg = (
       Math.abs(width - styleDefaults.strokeWidth) > 0.0005
     ) {
       style.strokeWidth = round(width)
-    }
-    if (shape.stroke && shape.strokeLinecap && shape.strokeLinecap !== base.strokeLinecap) {
-      style.strokeLinecap = shape.strokeLinecap as ElementStyle['strokeLinecap']
-    }
-    if (shape.stroke && shape.strokeLinejoin && shape.strokeLinejoin !== base.strokeLinejoin) {
-      style.strokeLinejoin = shape.strokeLinejoin as ElementStyle['strokeLinejoin']
     }
     if (shape.opacity < 1 - 0.0005) {
       style.opacity = round(Math.min(1, Math.max(0, shape.opacity)))

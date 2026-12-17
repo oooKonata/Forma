@@ -10,9 +10,6 @@ export interface PathCommand {
   params: number[]
 }
 
-export type StrokeLinecap = 'butt' | 'round' | 'square'
-export type StrokeLinejoin = 'miter' | 'round' | 'bevel'
-
 /**
  * Paint overrides that belong to a single element. Every field is optional:
  * `undefined` inherits the document defaults derived from the icon's paint
@@ -23,16 +20,12 @@ export interface ElementStyle {
   fill?: string
   stroke?: string
   strokeWidth?: number
-  strokeLinecap?: StrokeLinecap
-  strokeLinejoin?: StrokeLinejoin
   /** 0–1; multiplied with the element's locked dimming on the canvas. */
   opacity?: number
   /** 0–1, applied to the stroke paint only. */
   strokeOpacity?: number
   /** 0–1, applied to the fill paint only. */
   fillOpacity?: number
-  /** SVG stroke-dasharray, e.g. "4 2"; empty/absent = solid. */
-  strokeDasharray?: string
 }
 
 export interface PathElement {

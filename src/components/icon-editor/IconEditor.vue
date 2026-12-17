@@ -500,43 +500,7 @@ const centerSelection = (): void => {
   }
 }
 
-const STROKE_CAPS = ['butt', 'round', 'square'] as const
-const STROKE_JOINS = ['miter', 'round', 'bevel'] as const
-
-const dashDraft = ref('')
-const dashEditing = ref(false)
-const syncDashDraft = (): void => {
-  if (dashEditing.value) return
-  dashDraft.value =
-    editor.selectionStrokeDasharray === 'mixed'
-      ? ''
-      : editor.selectionStrokeDasharray
-}
-watch(
-  () => [editor.selectionStrokeDasharray, selectedIds.value.join(',')],
-  syncDashDraft,
-  { immediate: true },
-)
-const onDashInput = (event: Event): void => {
-  dashDraft.value = (event.target as HTMLInputElement).value
-  dashEditing.value = true
-}
-const commitDash = (): void => {
-  if (!canEditStrokeStyle.value) return
-  dashEditing.value = false
-  editor.setSelectionStrokeDasharray(dashDraft.value)
-  syncDashDraft()
-}
-const blurDashTarget = (event: KeyboardEvent): void => {
-  ;(event.target as HTMLInputElement).blur()
-}
-
 const PREVIEW_SIZES = [16, 24, 32] as const
-
-const strokeStyleEnabled = computed(
-  () => hasSelection.value && strokeEnabled.value && strokeVisible.value,
-)
-const canEditStrokeStyle = strokeStyleEnabled
 
 /**
  * Multi-selection size reads from the union box. When the selected objects have
@@ -1989,71 +1953,6 @@ onBeforeUnmount(() => {
             />
           </label>
 
-          <div class="stroke-details">
-            <div class="detail-row">
-              <span class="detail-label">Cap</span>
-              <div class="segmented" role="group" aria-label="Stroke cap">
-                <button
-                  v-for="cap in STROKE_CAPS"
-                  :key="cap"
-                  type="button"
-                  class="segment"
-                  :class="{
-                    'is-active': editor.selectionStrokeCap === cap,
-                    'is-mixed': editor.selectionStrokeCap === 'mixed',
-                  }"
-                  :disabled="!canEditStrokeStyle"
-                  :aria-pressed="editor.selectionStrokeCap === cap"
-                  :title="`Stroke cap: ${cap}`"
-                  @click="editor.setSelectionStrokeLinecap(cap)"
-                >
-                  {{ cap === 'butt' ? 'Flat' : cap === 'round' ? 'Round' : 'Square' }}
-                </button>
-              </div>
-            </div>
-            <div class="detail-row">
-              <span class="detail-label">Join</span>
-              <div class="segmented" role="group" aria-label="Stroke join">
-                <button
-                  v-for="join in STROKE_JOINS"
-                  :key="join"
-                  type="button"
-                  class="segment"
-                  :class="{ 'is-active': editor.selectionStrokeJoin === join }"
-                  :disabled="!canEditStrokeStyle"
-                  :aria-pressed="editor.selectionStrokeJoin === join"
-                  :title="`Stroke join: ${join}`"
-                  @click="editor.setSelectionStrokeLinejoin(join)"
-                >
-                  {{ join === 'miter' ? 'Miter' : join === 'round' ? 'Round' : 'Bevel' }}
-                </button>
-              </div>
-            </div>
-            <div class="detail-row">
-              <span class="detail-label">Dash</span>
-              <label
-                class="input-box dash-field"
-                :class="{ 'is-disabled': !canEditStrokeStyle }"
-              >
-                <input
-                  class="field-number"
-                  type="text"
-                  inputmode="decimal" autocomplete="off"
-                  :disabled="!canEditStrokeStyle"
-                  :value="dashDraft"
-                  :placeholder="
-                    editor.selectionStrokeDasharray === 'mixed' ? '—' : 'e.g. 4 2'
-                  "
-                  title="Dash pattern (space or comma separated)"
-                  aria-label="Dash pattern"
-                  @input="onDashInput"
-                  @focus="dashEditing = true"
-                  @blur="commitDash"
-                  @keydown.enter.prevent="blurDashTarget"
-                />
-              </label>
-            </div>
-          </div>
           </template>
         </div>
 
@@ -3136,12 +3035,6 @@ onBeforeUnmount(() => {
   line-height: 16px;
 }
 
-.stroke-details {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
 .segmented {
   display: inline-flex;
   flex: 1;
@@ -3190,11 +3083,6 @@ onBeforeUnmount(() => {
 
 .segment.is-mixed:not(.is-active) {
   color: var(--muted);
-}
-
-.dash-field {
-  flex: 1;
-  min-width: 0;
 }
 
 .field-hint {

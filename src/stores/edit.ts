@@ -40,7 +40,6 @@ import {
   resolveIconChannels,
   type IconChannelFlags,
 } from '@/utils/icon-channels'
-import { normalizeDasharray } from '@/utils/element-style'
 import { simplifyPathCommands } from '@/utils/path-cleanup'
 
 const CANVAS = 24
@@ -370,24 +369,6 @@ export const useEditStore = defineStore('edit', () => {
     strokeVisible.value = base.strokeVisible
   }
 
-  /** Applies a style patch to every selected element in one undo step. */
-  const patchSelectedStyle = (
-    patch: (style: NonNullable<EditorElement['style']>) => boolean,
-    changed: (element: EditorElement) => boolean,
-  ): void => {
-    const targets = selectedElements.value.filter(changed)
-    if (!targets.length) return
-    snapshot()
-    for (const element of targets) {
-      const next = clone(element)
-      const style = { ...(next.style ?? {}) }
-      if (!patch(style)) continue
-      const nextStyle = Object.keys(style).length ? style : undefined
-      next.style = nextStyle
-      updateElement(next.id, next, false)
-    }
-  }
-
   const selectedPaths = computed(() =>
     selectedElements.value.filter(
       (element): element is PathElement => element.kind === 'path',
@@ -415,72 +396,6 @@ export const useEditStore = defineStore('edit', () => {
       else delete next.fillRule
       updateElement(next.id, next, false)
     }
-  }
-
-  const selectedCaps = computed<string[]>(() =>
-    selectedElements.value.map((element) => element.style?.strokeLinecap ?? 'round'),
-  )
-  const selectedJoins = computed<string[]>(() =>
-    selectedElements.value.map((element) => element.style?.strokeLinejoin ?? 'round'),
-  )
-  const selectedDashes = computed<string[]>(() =>
-    selectedElements.value.map((element) => element.style?.strokeDasharray ?? ''),
-  )
-  const commonValue = (values: string[]): string | 'mixed' => {
-    if (!values.length) return 'mixed'
-    return values.every((value) => value === values[0]) ? values[0]! : 'mixed'
-  }
-  const selectionStrokeCap = computed(() => commonValue(selectedCaps.value))
-  const selectionStrokeJoin = computed(() => commonValue(selectedJoins.value))
-  const selectionStrokeDasharray = computed(() => commonValue(selectedDashes.value))
-
-  const setSelectionStrokeLinecap = (cap: NonNullable<NonNullable<EditorElement['style']>['strokeLinecap']>): void => {
-    patchSelectedStyle(
-      (style) => {
-        if (cap === 'round') {
-          if (style.strokeLinecap === undefined) return false
-          delete style.strokeLinecap
-          return true
-        }
-        if (style.strokeLinecap === cap) return false
-        style.strokeLinecap = cap
-        return true
-      },
-      (element) => (element.style?.strokeLinecap ?? 'round') !== cap,
-    )
-  }
-
-  const setSelectionStrokeLinejoin = (join: NonNullable<NonNullable<EditorElement['style']>['strokeLinejoin']>): void => {
-    patchSelectedStyle(
-      (style) => {
-        if (join === 'round') {
-          if (style.strokeLinejoin === undefined) return false
-          delete style.strokeLinejoin
-          return true
-        }
-        if (style.strokeLinejoin === join) return false
-        style.strokeLinejoin = join
-        return true
-      },
-      (element) => (element.style?.strokeLinejoin ?? 'round') !== join,
-    )
-  }
-
-  const setSelectionStrokeDasharray = (value: string): void => {
-    const normalized = normalizeDasharray(value)
-    patchSelectedStyle(
-      (style) => {
-        if (!normalized) {
-          if (style.strokeDasharray === undefined) return false
-          delete style.strokeDasharray
-          return true
-        }
-        if (style.strokeDasharray === normalized) return false
-        style.strokeDasharray = normalized
-        return true
-      },
-      (element) => (element.style?.strokeDasharray ?? '') !== normalized,
-    )
   }
 
   /** Closes an open path or opens a closed one; returns false when nothing changed. */
@@ -2571,12 +2486,6 @@ interface ElementBox {
     selectedPaths,
     selectionFillRule,
     setSelectionFillRule,
-    selectionStrokeCap,
-    selectionStrokeJoin,
-    selectionStrokeDasharray,
-    setSelectionStrokeLinecap,
-    setSelectionStrokeLinejoin,
-    setSelectionStrokeDasharray,
     toggleSelectedPathClosed,
     simplifySelectedPaths,
     centerContent,

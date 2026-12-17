@@ -10,12 +10,11 @@ const PAINT_ATTRS = [
   'fill',
   'stroke',
   'stroke-width',
-  'stroke-linecap',
-  'stroke-linejoin',
-  'stroke-dasharray',
   'fill-opacity',
   'stroke-opacity',
   'opacity',
+  'stroke-linecap',
+  'stroke-linejoin',
 ] as const
 const CHILD_ATTRS = new Set<string>([...PAINT_ATTRS, 'fill-rule'])
 const GEOMETRY_ATTRS: Record<string, readonly string[]> = {

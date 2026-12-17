@@ -1887,8 +1887,6 @@ const elementStyleVars = (element: EditorElement) => {
       ? substituteCurrentColor(style.stroke, strokeColor.value)
       : 'none',
     '--stroke-width': style.strokeWidth,
-    '--linecap': style.strokeLinecap,
-    '--linejoin': style.strokeLinejoin,
     '--opacity': style.opacity,
     '--stroke-opacity': style.strokeOpacity,
     '--fill-opacity': style.fillOpacity,
@@ -2263,8 +2261,8 @@ const elementClass = (id: string): string => {
   fill: var(--fill, none);
   stroke: var(--stroke, var(--ink));
   stroke-width: var(--stroke-width, 2);
-  stroke-linecap: var(--linecap, round);
-  stroke-linejoin: var(--linejoin, round);
+  stroke-linecap: round;
+  stroke-linejoin: round;
   opacity: var(--opacity, 1);
   stroke-opacity: var(--stroke-opacity, 1);
   fill-opacity: var(--fill-opacity, 1);
