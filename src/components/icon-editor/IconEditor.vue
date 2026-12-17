@@ -1918,10 +1918,6 @@ onBeforeUnmount(() => {
    the field focus ring and selection shadow are never clipped, and 24px on
    the divider side so the controls stay off the hairline. */
 .editor-properties .editor-column__scroll {
-  --field-fill: rgba(27, 26, 22, 0.055);
-  --field-fill-hover: rgba(27, 26, 22, 0.08);
-  --field-fill-active: rgba(27, 26, 22, 0.12);
-  --field-fill-disabled: rgba(27, 26, 22, 0.028);
   gap: 16px;
   padding: 24px;
 }
@@ -1968,9 +1964,9 @@ onBeforeUnmount(() => {
   height: 36px;
   /* The leading slot runs edge to edge on the left; the right side keeps 7px. */
   padding: 0 7px 0 0;
-  border: 1px solid transparent;
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: var(--field-fill);
+  background: var(--paper-card);
   cursor: text;
   transition:
     border-color 160ms ease,
@@ -1979,8 +1975,8 @@ onBeforeUnmount(() => {
 }
 
 .input-box:hover {
-  border-color: transparent;
-  background: var(--field-fill-hover);
+  border-color: var(--line-strong);
+  background: var(--paper-raised);
 }
 
 .input-box:focus-within {
@@ -2026,13 +2022,13 @@ onBeforeUnmount(() => {
 
 /* Unavailable controls stay in place, muted, instead of disappearing. */
 .input-box.is-disabled {
-  background: var(--field-fill-disabled);
+  background: var(--paper-card);
   cursor: not-allowed;
 }
 
 .input-box.is-disabled:hover {
-  border-color: transparent;
-  background: var(--field-fill-disabled);
+  border-color: var(--line);
+  background: var(--paper-card);
 }
 
 .input-box.is-disabled .field-number,
@@ -2169,9 +2165,9 @@ onBeforeUnmount(() => {
   gap: 6px;
   height: 32px;
   padding: 0 10px;
-  border: 1px solid transparent;
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: var(--field-fill);
+  background: var(--paper-card);
   color: var(--ink);
   font-family: var(--font-ui);
   font-size: var(--text-small);
@@ -2184,12 +2180,11 @@ onBeforeUnmount(() => {
 }
 
 .point-action:hover:not(:disabled) {
-  border-color: transparent;
-  background: var(--field-fill-hover);
+  border-color: var(--line-strong);
+  background: var(--hover-fill);
 }
 
 .point-action:disabled {
-  background: var(--field-fill-disabled);
   color: var(--muted);
   cursor: default;
   opacity: 0.4;
@@ -2205,25 +2200,22 @@ onBeforeUnmount(() => {
   height: 36px;
   padding: 0;
   place-items: center;
-  border: 1px solid transparent;
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: var(--field-fill);
+  background: var(--paper-card);
   color: var(--muted);
   cursor: pointer;
   transition:
     border-color 140ms ease,
-    background-color 140ms ease,
     color 140ms ease;
 }
 
 .size-link:hover:not(:disabled) {
-  border-color: transparent;
-  background: var(--field-fill-hover);
+  border-color: var(--line-strong);
   color: var(--ink);
 }
 
 .size-link:disabled {
-  background: var(--field-fill-disabled);
   cursor: not-allowed;
   opacity: 0.45;
 }
@@ -2255,9 +2247,9 @@ onBeforeUnmount(() => {
   height: 36px;
   padding: 0;
   place-items: center;
-  border: 1px solid transparent;
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: var(--field-fill);
+  background: var(--paper-card);
   color: var(--muted);
   cursor: pointer;
   transition:
@@ -2267,22 +2259,21 @@ onBeforeUnmount(() => {
 }
 
 .corner-toggle:hover {
-  border-color: transparent;
-  background: var(--field-fill-hover);
+  border-color: var(--line-strong);
+  background: var(--paper-raised);
   color: var(--ink);
 }
 
-/* Active split-corners toggle picks up Figma's light blue tint. */
 .corner-toggle.is-active {
-  border-color: transparent;
-  background: #e8f2ff;
-  color: #2f7ae5;
+  border-color: var(--ink);
+  background: var(--hover-fill);
+  color: var(--ink);
 }
 
 .corner-toggle:disabled,
 .corner-toggle:disabled:hover {
-  border-color: transparent;
-  background: var(--field-fill-disabled);
+  border-color: var(--line);
+  background: var(--paper-card);
   color: var(--muted);
   cursor: default;
   opacity: 0.4;
@@ -2591,65 +2582,35 @@ onBeforeUnmount(() => {
   line-height: 16px;
 }
 
-/* Action rows are quiet gray wells, like Figma's segmented inspector rows. */
 .align-row,
 .transform-row {
   display: flex;
   flex: 0 0 auto;
   align-items: center;
   gap: 2px;
-  height: 36px;
-  padding: 2px;
-  border-radius: 8px;
-  background: var(--field-fill);
 }
 
 /* Eight align + distribute buttons share one row: tighter cells keep the
    whole set inside the sidebar without wrapping. */
+.align-row,
+.transform-row {
+  gap: 0;
+}
+
 .align-row .icon-button,
 .transform-row .icon-button {
   flex: 1 1 0;
   width: 32px;
   min-width: 0;
   height: 32px;
-  border-radius: 6px;
 }
 
 .transform-row {
   justify-content: flex-start;
 }
 
-/* Hairline dividers split the align groups and the transform group. */
-.align-row .icon-button:nth-child(4),
-.align-row .icon-button:nth-child(7),
-.transform-row .icon-button:nth-child(3),
-.transform-row .icon-button:nth-child(5) {
-  position: relative;
-}
-
-.align-row .icon-button:nth-child(4),
-.align-row .icon-button:nth-child(7),
-.transform-row .icon-button:nth-child(3),
-.transform-row .icon-button:nth-child(5) {
-  margin-left: 4px;
-}
-
-.align-row .icon-button:nth-child(4)::before,
-.align-row .icon-button:nth-child(7)::before,
-.transform-row .icon-button:nth-child(3)::before,
-.transform-row .icon-button:nth-child(5)::before {
-  content: '';
-  position: absolute;
-  top: 7px;
-  bottom: 7px;
-  left: -3px;
-  width: 1px;
-  background: var(--line);
-}
-
-.align-row .icon-button:hover:not(:disabled),
-.transform-row .icon-button:hover:not(:disabled) {
-  background: var(--field-fill-active);
+.transform-row .icon-button {
+  flex: 0 0 32px;
 }
 
 .icon-button {
@@ -2732,22 +2693,20 @@ onBeforeUnmount(() => {
   gap: 6px;
   height: 36px;
   padding: 0 12px;
-  border: 1px solid transparent;
+  border: 1px dashed var(--line);
   border-radius: 8px;
-  background: var(--field-fill);
+  background: transparent;
   color: var(--muted);
   font-family: var(--font-ui);
   font-size: var(--text-body);
   cursor: pointer;
   transition:
     border-color 140ms ease,
-    background-color 140ms ease,
     color 140ms ease;
 }
 
 .channel-add:hover {
-  border-color: transparent;
-  background: var(--field-fill-hover);
+  border-color: var(--line-strong);
   color: var(--ink);
 }
 
