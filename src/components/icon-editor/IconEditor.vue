@@ -1126,9 +1126,7 @@ onBeforeUnmount(() => {
 
           <div class="size-row">
             <label class="input-box" :class="{ 'is-disabled': !hasSelection }">
-              <div class="field-leading">
-                <span class="input-prefix" aria-hidden="true">X</span>
-              </div>
+              <span class="input-prefix" aria-hidden="true">X</span>
               <input
                 class="field-number"
                 type="text"
@@ -1146,9 +1144,7 @@ onBeforeUnmount(() => {
               />
             </label>
             <label class="input-box" :class="{ 'is-disabled': !hasSelection }">
-              <div class="field-leading">
-                <span class="input-prefix" aria-hidden="true">Y</span>
-              </div>
+              <span class="input-prefix" aria-hidden="true">Y</span>
               <input
                 class="field-number"
                 type="text"
@@ -1231,9 +1227,7 @@ onBeforeUnmount(() => {
               class="input-box"
               :class="{ 'is-disabled': !editor.selectedPoints.length }"
             >
-              <div class="field-leading">
-                <span class="input-prefix" aria-hidden="true">X</span>
-              </div>
+              <span class="input-prefix" aria-hidden="true">X</span>
               <input
                 class="field-number"
                 type="text"
@@ -1254,9 +1248,7 @@ onBeforeUnmount(() => {
               class="input-box"
               :class="{ 'is-disabled': !editor.selectedPoints.length }"
             >
-              <div class="field-leading">
-                <span class="input-prefix" aria-hidden="true">Y</span>
-              </div>
+              <span class="input-prefix" aria-hidden="true">Y</span>
               <input
                 class="field-number"
                 type="text"
@@ -1331,9 +1323,7 @@ onBeforeUnmount(() => {
 
           <div class="size-row is-layout">
             <label class="input-box" :class="{ 'is-disabled': !hasSelection }">
-              <div class="field-leading">
-                <span class="input-prefix" aria-hidden="true">W</span>
-              </div>
+              <span class="input-prefix" aria-hidden="true">W</span>
               <input
                 class="field-number"
                 type="text"
@@ -1352,9 +1342,7 @@ onBeforeUnmount(() => {
               />
             </label>
             <label class="input-box" :class="{ 'is-disabled': !hasSelection }">
-              <div class="field-leading">
-                <span class="input-prefix" aria-hidden="true">H</span>
-              </div>
+              <span class="input-prefix" aria-hidden="true">H</span>
               <input
                 class="field-number"
                 type="text"
@@ -1399,19 +1387,17 @@ onBeforeUnmount(() => {
 
           <div class="appearance-grid with-toggle">
             <label class="input-box" :class="{ 'is-disabled': !hasSelection }">
-              <div class="field-leading">
-                <svg
-                  class="control-mark opacity-mark"
-                  viewBox="0 0 16 16"
-                  aria-hidden="true"
-                >
-                  <rect x="2.5" y="2.5" width="11" height="11" rx="2.5" />
-                  <circle class="opacity-dot" cx="5.6" cy="7.6" r="0.85" />
-                  <circle class="opacity-dot" cx="8.2" cy="7.6" r="0.85" />
-                  <circle class="opacity-dot" cx="5.6" cy="10.2" r="0.85" />
-                  <circle class="opacity-dot" cx="8.2" cy="10.2" r="0.85" />
-                </svg>
-              </div>
+              <svg
+                class="control-mark opacity-mark"
+                viewBox="0 0 16 16"
+                aria-hidden="true"
+              >
+                <rect x="2.5" y="2.5" width="11" height="11" rx="2.5" />
+                <circle class="opacity-dot" cx="5.6" cy="7.6" r="0.85" />
+                <circle class="opacity-dot" cx="8.2" cy="7.6" r="0.85" />
+                <circle class="opacity-dot" cx="5.6" cy="10.2" r="0.85" />
+                <circle class="opacity-dot" cx="8.2" cy="10.2" r="0.85" />
+              </svg>
               <input
                 class="field-number"
                 type="text"
@@ -1438,14 +1424,12 @@ onBeforeUnmount(() => {
               :class="{ 'is-disabled': !canEditRadius }"
               :title="cornerHint"
             >
-              <div class="field-leading">
-                <UiIcon
-                  name="Scan"
-                  :size="16"
-                  :stroke-width="2"
-                  class="control-mark corner-mark"
-                />
-              </div>
+              <UiIcon
+                name="Scan"
+                :size="16"
+                :stroke-width="2"
+                class="control-mark corner-mark"
+              />
               <input
                 class="field-number"
                 :class="{ 'is-mixed': canEditRadius && cornerMixed }"
@@ -1500,14 +1484,12 @@ onBeforeUnmount(() => {
                 :key="corner.index"
                 class="input-box corner-field"
               >
-                <div class="field-leading">
-                  <UiIcon
-                    :name="corner.icon"
-                    :size="16"
-                    :stroke-width="2"
-                    class="control-mark"
-                  />
-                </div>
+                <UiIcon
+                  :name="corner.icon"
+                  :size="16"
+                  :stroke-width="2"
+                  class="control-mark"
+                />
                 <input
                   class="field-number"
                   type="text"
@@ -1550,23 +1532,21 @@ onBeforeUnmount(() => {
               ref="fillField"
               class="input-box paint-combo"
             >
-              <div class="field-leading">
-                <button
-                  type="button"
-                  class="color-swatch swatch-custom"
-                  :class="{ 'is-open': fillPickerOpen }"
-                  title="Fill color"
-                  aria-label="Fill color"
-                  aria-haspopup="dialog"
-                  :aria-expanded="fillPickerOpen"
-                  @click="toggleFillPicker"
-                >
-                  <span
-                    class="color-swatch__fill"
-                    :style="{ backgroundColor: fillColor }"
-                  />
-                </button>
-              </div>
+              <button
+                type="button"
+                class="color-swatch swatch-custom"
+                :class="{ 'is-open': fillPickerOpen }"
+                title="Fill color"
+                aria-label="Fill color"
+                aria-haspopup="dialog"
+                :aria-expanded="fillPickerOpen"
+                @click="toggleFillPicker"
+              >
+                <span
+                  class="color-swatch__fill"
+                  :style="{ backgroundColor: fillColor }"
+                />
+              </button>
               <input
                 :value="fillHexDraft"
                 type="text"
@@ -1630,23 +1610,21 @@ onBeforeUnmount(() => {
             ref="strokeFieldEl"
             class="input-box paint-combo"
           >
-            <div class="field-leading">
-              <button
-                type="button"
-                class="color-swatch swatch-custom"
-                :class="{ 'is-open': strokePickerOpen }"
-                title="Stroke color"
-                aria-label="Stroke color"
-                aria-haspopup="dialog"
-                :aria-expanded="strokePickerOpen"
-                @click="toggleStrokePicker"
-              >
-                <span
-                  class="color-swatch__fill"
-                  :style="{ backgroundColor: strokeColor }"
-                />
-              </button>
-            </div>
+            <button
+              type="button"
+              class="color-swatch swatch-custom"
+              :class="{ 'is-open': strokePickerOpen }"
+              title="Stroke color"
+              aria-label="Stroke color"
+              aria-haspopup="dialog"
+              :aria-expanded="strokePickerOpen"
+              @click="toggleStrokePicker"
+            >
+              <span
+                class="color-swatch__fill"
+                :style="{ backgroundColor: strokeColor }"
+              />
+            </button>
             <input
               :value="strokeHexDraft"
               type="text"
@@ -1686,17 +1664,15 @@ onBeforeUnmount(() => {
 
           <template v-if="strokeEnabled">
           <label class="input-box" :class="{ 'is-disabled': !canEditStroke }">
-            <div class="field-leading">
-              <svg
-                class="control-mark stroke-mark"
-                viewBox="0 0 16 16"
-                aria-hidden="true"
-              >
-                <path d="M3 4.5h10" stroke-width="2" />
-                <path d="M3 8h10" stroke-width="2" />
-                <path d="M3 11.5h10" stroke-width="2" />
-              </svg>
-            </div>
+            <svg
+              class="control-mark stroke-mark"
+              viewBox="0 0 16 16"
+              aria-hidden="true"
+            >
+              <path d="M3 4.5h10" stroke-width="2" />
+              <path d="M3 8h10" stroke-width="2" />
+              <path d="M3 11.5h10" stroke-width="2" />
+            </svg>
             <input
               class="field-number"
               type="text"
@@ -1948,20 +1924,6 @@ onBeforeUnmount(() => {
   letter-spacing: 0;
 }
 
-.field-leading {
-  display: grid;
-  flex: 0 0 auto;
-  width: 20px;
-  height: 20px;
-  place-items: center;
-  border-radius: 4px;
-}
-
-.field-leading > svg {
-  width: 16px;
-  height: 16px;
-}
-
 /* The opacity "%" suffix mirrors the muted leading marks. */
 .field-trailing {
   flex: 0 0 auto;
@@ -1976,8 +1938,8 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
   height: 36px;
-  /* 7px padding + 1px border on each side, like the other fields. */
-  padding: 0 7px;
+  /* Leading icons sit 11px in from the border; 7px on the trailing side. */
+  padding: 0 7px 0 11px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--paper-card);
@@ -2063,7 +2025,14 @@ onBeforeUnmount(() => {
   opacity: 1;
 }
 
+.input-box > svg {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+}
+
 .input-prefix {
+  flex: 0 0 auto;
   color: var(--muted);
   font-family: var(--font-ui);
   font-size: 14px;
