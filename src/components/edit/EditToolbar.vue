@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import UiIcon from '@/components/UiIcon.vue'
 import { useEditStore } from '@/stores/edit'
@@ -19,10 +19,114 @@ const {
 const TOOLS: { id: EditorTool; label: string; icon: string; key: string }[] = [
   { id: 'select', label: 'Select', icon: 'MousePointer2', key: 'V' },
   { id: 'pen', label: 'Pen', icon: 'PenTool', key: 'P' },
+]
+
+type ShapeTool = 'line' | 'rect' | 'circle'
+
+const SHAPE_TOOLS: { id: ShapeTool; label: string; icon: string; key: string }[] = [
   { id: 'line', label: 'Line', icon: 'Minus', key: 'L' },
   { id: 'rect', label: 'Rectangle', icon: 'Square', key: 'R' },
   { id: 'circle', label: 'Ellipse', icon: 'Circle', key: 'C' },
 ]
+
+const isShapeTool = (value: EditorTool): value is ShapeTool =>
+  value === 'line' || value === 'rect' || value === 'circle'
+
+/** The dropdown keeps showing the last shape chosen while Select/Pen are active. */
+const lastShape = ref<ShapeTool>(isShapeTool(tool.value) ? tool.value : 'rect')
+const activeShape = computed(
+  () => SHAPE_TOOLS.find((entry) => entry.id === lastShape.value) ?? SHAPE_TOOLS[0],
+)
+
+watch(tool, (next) => {
+  if (isShapeTool(next)) lastShape.value = next
+  shapeMenuOpen.value = false
+})
+
+const shapeMenuOpen = ref(false)
+const shapeTrigger = ref<HTMLButtonElement | null>(null)
+const shapeMenu = ref<HTMLElement | null>(null)
+const shapeMenuStyle = ref<Record<string, string>>({})
+const shapeMenuPositioned = ref(false)
+
+const SHAPE_MENU_WIDTH = 200
+
+/** Same fixed, edge-aware popup as the sidebar selects. */
+const updateShapeMenu = () => {
+  const trigger = shapeTrigger.value
+  if (!trigger) return
+  const rect = trigger.getBoundingClientRect()
+  const gap = 4
+  const edge = 8
+  const width = SHAPE_MENU_WIDTH
+  const height = shapeMenu.value?.offsetHeight ?? 0
+  let top = rect.bottom + gap
+  if (height && top + height > window.innerHeight - edge) {
+    const above = rect.top - gap - height
+    top = above >= edge ? above : Math.max(edge, window.innerHeight - edge - height)
+  }
+  const left = Math.min(
+    Math.max(edge, rect.left),
+    Math.max(edge, window.innerWidth - edge - width),
+  )
+  shapeMenuStyle.value = {
+    top: `${top}px`,
+    left: `${left}px`,
+    width: `${width}px`,
+  }
+}
+
+const toggleShapeMenu = () => {
+  shapeMenuOpen.value = !shapeMenuOpen.value
+}
+
+const closeShapeMenu = (refocus = false) => {
+  shapeMenuOpen.value = false
+  if (refocus) shapeTrigger.value?.focus()
+}
+
+const chooseShape = (id: ShapeTool) => {
+  setTool(id)
+  shapeMenuOpen.value = false
+}
+
+const onShapePointerDown = (event: PointerEvent) => {
+  const node = event.target as Node
+  if (shapeMenu.value?.contains(node) || shapeTrigger.value?.contains(node)) return
+  closeShapeMenu()
+}
+
+const onShapeKeydown = (event: KeyboardEvent) => {
+  if (event.key === 'Escape') closeShapeMenu(true)
+}
+
+watch(shapeMenuOpen, async (open) => {
+  if (open) {
+    document.addEventListener('pointerdown', onShapePointerDown, true)
+    document.addEventListener('keydown', onShapeKeydown)
+    window.addEventListener('scroll', updateShapeMenu, true)
+    window.addEventListener('resize', updateShapeMenu)
+    shapeMenuPositioned.value = false
+    await nextTick()
+    if (!shapeMenuOpen.value) return
+    updateShapeMenu()
+    shapeMenuPositioned.value = true
+  } else {
+    document.removeEventListener('pointerdown', onShapePointerDown, true)
+    document.removeEventListener('keydown', onShapeKeydown)
+    window.removeEventListener('scroll', updateShapeMenu, true)
+    window.removeEventListener('resize', updateShapeMenu)
+    shapeMenuPositioned.value = false
+    shapeMenuStyle.value = {}
+  }
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onShapePointerDown, true)
+  document.removeEventListener('keydown', onShapeKeydown)
+  window.removeEventListener('scroll', updateShapeMenu, true)
+  window.removeEventListener('resize', updateShapeMenu)
+})
 
 /**
  * A pointer-pressed toolbar button keeps focus, and the canvas only handles
@@ -104,13 +208,59 @@ const canDistribute = computed(() => selectedIds.value.length >= 3)
           >
             <UiIcon :name="entry.icon" :size="16" :stroke-width="2" />
           </button>
+
+          <button
+            ref="shapeTrigger"
+            type="button"
+            class="tool-button shape-trigger"
+            :class="{ 'is-active': isShapeTool(tool) || shapeMenuOpen }"
+            :title="`Shapes: ${activeShape.label} (${activeShape.key})`"
+            :aria-label="`Shapes: ${activeShape.label}`"
+            aria-haspopup="listbox"
+            :aria-expanded="shapeMenuOpen"
+            @click="toggleShapeMenu"
+          >
+            <UiIcon :name="activeShape.icon" :size="16" :stroke-width="2" />
+            <span class="shape-caret" aria-hidden="true">
+              <UiIcon name="ChevronDown" :size="12" :stroke-width="2" />
+            </span>
+          </button>
+
+          <Teleport to="body">
+            <div
+              v-if="shapeMenuOpen"
+              ref="shapeMenu"
+              class="shape-menu"
+              :class="{ 'is-positioned': shapeMenuPositioned }"
+              :style="shapeMenuStyle"
+              role="listbox"
+              aria-label="Shapes"
+            >
+              <button
+                v-for="shape in SHAPE_TOOLS"
+                :key="shape.id"
+                type="button"
+                class="shape-option"
+                :class="{ 'is-selected': tool === shape.id }"
+                role="option"
+                :aria-selected="tool === shape.id"
+                @click="chooseShape(shape.id)"
+              >
+                <span class="shape-option-icon" aria-hidden="true">
+                  <UiIcon :name="shape.icon" :size="16" :stroke-width="2" />
+                </span>
+                <span class="shape-option-label">{{ shape.label }}</span>
+                <span class="shape-shortcut">{{ shape.key }}</span>
+              </button>
+            </div>
+          </Teleport>
         </div>
 
         <template v-if="selectedIds.length">
           <span class="divider" aria-hidden="true" />
 
           <div
-            class="tool-cluster transform-cluster"
+            class="tool-cluster"
             role="group"
             aria-label="Align and transform selection"
           >
@@ -340,19 +490,88 @@ const canDistribute = computed(() => selectedIds.value.length >= 3)
   flex: 1;
 }
 
-/* Align, distribute and flip ride in the canvas toolbar; 28px cells keep the
-   full set on one line beside the tools. */
-.transform-cluster {
-  gap: 2px;
+/* Shape choices collapse into one tool: the trigger keeps the standard 32px
+   cell, its caret owns a 16px slot with a 12px chevron. */
+.shape-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
 }
 
-.transform-cluster .tool-button {
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
+.shape-caret {
+  display: grid;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  place-items: center;
+  color: var(--muted);
+  transition: transform 160ms ease;
 }
 
-.transform-cluster .divider {
-  margin: 0 2px;
+.shape-trigger[aria-expanded='true'] .shape-caret {
+  transform: rotate(180deg);
+}
+
+/* Same popup card as FormSelect and the sidebar source menu. */
+.shape-menu {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  border-radius: 8px;
+  background: var(--paper-card);
+  box-shadow: 0 10px 24px rgba(27, 26, 22, 0.08);
+  visibility: hidden;
+}
+
+.shape-menu.is-positioned {
+  visibility: visible;
+}
+
+.shape-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-body);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.shape-option:hover {
+  background: var(--hover-fill);
+  color: var(--ink);
+}
+
+.shape-option.is-selected {
+  color: var(--accent);
+}
+
+.shape-option-icon {
+  display: grid;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  place-items: center;
+}
+
+.shape-option-label {
+  flex: 1;
+}
+
+.shape-shortcut {
+  color: var(--muted);
+  font-size: var(--text-small);
 }
 </style>
