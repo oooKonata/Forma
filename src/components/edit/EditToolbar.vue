@@ -544,7 +544,7 @@ const canDistribute = computed(() => selectedIds.value.length >= 3)
   z-index: 1000;
   display: flex;
   flex-direction: column;
-  padding: 4px;
+  padding: 8px;
   border-radius: 12px;
   background: var(--paper-card);
   box-shadow: 0 10px 24px rgba(27, 26, 22, 0.08);
@@ -560,7 +560,7 @@ const canDistribute = computed(() => selectedIds.value.length >= 3)
   align-items: center;
   gap: 0;
   height: 32px;
-  padding: 0 8px;
+  padding: 0;
   border: 0;
   border-radius: 8px;
   background: transparent;
