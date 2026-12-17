@@ -209,22 +209,32 @@ const canDistribute = computed(() => selectedIds.value.length >= 3)
             <UiIcon :name="entry.icon" :size="16" :stroke-width="2" />
           </button>
 
-          <button
-            ref="shapeTrigger"
-            type="button"
-            class="tool-button shape-trigger"
-            :class="{ 'is-active': isShapeTool(tool) || shapeMenuOpen }"
-            :title="`Shapes: ${activeShape.label} (${activeShape.key})`"
-            :aria-label="`Shapes: ${activeShape.label}`"
-            aria-haspopup="listbox"
-            :aria-expanded="shapeMenuOpen"
-            @click="toggleShapeMenu"
-          >
-            <UiIcon :name="activeShape.icon" :size="16" :stroke-width="2" />
-            <span class="shape-caret" aria-hidden="true">
+          <div class="shape-tool">
+            <button
+              type="button"
+              class="tool-button shape-button"
+              :class="{ 'is-active': tool === activeShape.id }"
+              :title="`${activeShape.label} (${activeShape.key})`"
+              :aria-label="activeShape.label"
+              :aria-pressed="tool === activeShape.id"
+              @click="setTool(activeShape.id)"
+            >
+              <UiIcon :name="activeShape.icon" :size="16" :stroke-width="2" />
+            </button>
+            <button
+              ref="shapeTrigger"
+              type="button"
+              class="shape-caret"
+              :class="{ 'is-open': shapeMenuOpen }"
+              title="Choose shape"
+              aria-label="Choose shape"
+              aria-haspopup="listbox"
+              :aria-expanded="shapeMenuOpen"
+              @click="toggleShapeMenu"
+            >
               <UiIcon name="ChevronDown" :size="12" :stroke-width="2" />
-            </span>
-          </button>
+            </button>
+          </div>
 
           <Teleport to="body">
             <div
@@ -288,7 +298,6 @@ const canDistribute = computed(() => selectedIds.value.length >= 3)
             >
               <UiIcon :name="action.icon" :size="16" :stroke-width="2" />
             </button>
-            <span class="divider" aria-hidden="true" />
             <button
               type="button"
               class="tool-button"
@@ -490,26 +499,42 @@ const canDistribute = computed(() => selectedIds.value.length >= 3)
   flex: 1;
 }
 
-/* Shape choices collapse into one tool: the trigger keeps the standard 32px
-   cell, its caret owns a 16px slot with a 12px chevron. */
-.shape-trigger {
+/* The shape tool splits into a standard 32px button and a separate caret,
+   half as wide, with a 2px gap between them. */
+.shape-tool {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 0;
+  gap: 2px;
 }
 
 .shape-caret {
   display: grid;
   flex: 0 0 16px;
   width: 16px;
-  height: 16px;
+  height: 32px;
+  padding: 0;
   place-items: center;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
   color: var(--muted);
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.shape-caret:hover,
+.shape-caret.is-open {
+  background: var(--hover-fill);
+  color: var(--ink);
+}
+
+.shape-caret svg {
   transition: transform 160ms ease;
 }
 
-.shape-trigger[aria-expanded='true'] .shape-caret {
+.shape-caret[aria-expanded='true'] svg {
   transform: rotate(180deg);
 }
 
