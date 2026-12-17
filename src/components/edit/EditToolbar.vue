@@ -257,7 +257,7 @@ const canDistribute = computed(() => selectedIds.value.length >= 3)
                 @click="chooseShape(shape.id)"
               >
                 <span class="shape-option-icon" aria-hidden="true">
-                  <UiIcon :name="shape.icon" :size="16" :stroke-width="2" />
+                  <UiIcon :name="shape.icon" :size="14" :stroke-width="2" />
                 </span>
                 <span class="shape-option-label">{{ shape.label }}</span>
                 <span class="shape-shortcut">{{ shape.key }}</span>
@@ -545,7 +545,7 @@ const canDistribute = computed(() => selectedIds.value.length >= 3)
   display: flex;
   flex-direction: column;
   padding: 4px;
-  border-radius: 8px;
+  border-radius: 12px;
   background: var(--paper-card);
   box-shadow: 0 10px 24px rgba(27, 26, 22, 0.08);
   visibility: hidden;
@@ -558,15 +558,15 @@ const canDistribute = computed(() => selectedIds.value.length >= 3)
 .shape-option {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 0;
   height: 32px;
   padding: 0 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
   color: var(--muted);
   font-family: var(--font-ui);
-  font-size: var(--text-body);
+  font-size: 12px;
   text-align: left;
   cursor: pointer;
   transition:
@@ -585,18 +585,25 @@ const canDistribute = computed(() => selectedIds.value.length >= 3)
 
 .shape-option-icon {
   display: grid;
-  flex: 0 0 16px;
-  width: 16px;
-  height: 16px;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 100%;
   place-items: center;
+}
+
+.shape-option-icon svg {
+  display: block;
+  width: 14px;
+  height: 14px;
 }
 
 .shape-option-label {
   flex: 1;
+  font-size: 12px;
 }
 
 .shape-shortcut {
   color: var(--muted);
-  font-size: var(--text-small);
+  font-size: 12px;
 }
 </style>
