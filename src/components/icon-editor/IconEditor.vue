@@ -417,15 +417,6 @@ const addFillChannel = (): void => {
 const addStrokeChannel = (): void => {
   editor.addChannel('stroke')
 }
-const removeStrokeChannel = (): void => {
-  editor.removeChannel('stroke')
-}
-const toggleFillVisibility = (): void => {
-  editor.toggleChannelVisible('fill')
-}
-const toggleStrokeVisibility = (): void => {
-  editor.toggleChannelVisible('stroke')
-}
 
 /* ---- path / stroke detail controls ---- */
 const selectedPathElements = computed(() =>
@@ -1624,21 +1615,6 @@ onBeforeUnmount(() => {
               />
               <span class="field-trailing">%</span>
             </div>
-            <button
-              type="button"
-              class="channel-action"
-              :class="{ 'is-off': !fillVisible }"
-              :title="fillVisible ? 'Hide fill' : 'Show fill'"
-              :aria-label="fillVisible ? 'Hide fill' : 'Show fill'"
-              :aria-pressed="fillVisible"
-              @click="toggleFillVisibility"
-            >
-              <UiIcon
-                :name="fillVisible ? 'Eye' : 'EyeOff'"
-                :size="14"
-                :stroke-width="2"
-              />
-            </button>
           </div>
 
           <ColorPicker
@@ -1654,37 +1630,6 @@ onBeforeUnmount(() => {
         <div class="panel-section">
           <div class="field-head">
             <span class="section-title">Stroke</span>
-            <div class="channel-actions">
-              <button
-                type="button"
-                class="channel-action"
-                :class="{ 'is-off': !strokeVisible }"
-                :title="strokeVisible ? 'Hide stroke' : 'Show stroke'"
-                :aria-label="strokeVisible ? 'Hide stroke' : 'Show stroke'"
-                :aria-pressed="strokeVisible"
-                @click="toggleStrokeVisibility"
-              >
-                <UiIcon
-                  :name="strokeVisible ? 'Eye' : 'EyeOff'"
-                  :size="14"
-                  :stroke-width="2"
-                />
-              </button>
-              <button
-                type="button"
-                class="channel-action"
-                :class="{ 'is-off': !strokeEnabled }"
-                :title="strokeEnabled ? 'Delete stroke' : 'Add stroke'"
-                :aria-label="strokeEnabled ? 'Delete stroke' : 'Add stroke'"
-                @click="strokeEnabled ? removeStrokeChannel() : addStrokeChannel()"
-              >
-                <UiIcon
-                  :name="strokeEnabled ? 'Trash2' : 'Plus'"
-                  :size="14"
-                  :stroke-width="2"
-                />
-              </button>
-            </div>
           </div>
 
           <div v-if="!strokeEnabled" class="channel-empty">
@@ -2749,42 +2694,6 @@ onBeforeUnmount(() => {
 .paint-row .paint-combo {
   flex: 1;
   min-width: 0;
-}
-
-/* Paint channel controls: eye (visibility), trash/plus (delete/add). */
-.channel-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.channel-action {
-  display: grid;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  place-items: center;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  transition:
-    color 120ms ease,
-    background-color 120ms ease;
-}
-
-.channel-action:hover {
-  background: var(--hover-fill);
-  color: var(--ink);
-}
-
-.channel-action.is-off {
-  opacity: 0.45;
-}
-
-.channel-action.is-off:hover {
-  opacity: 1;
 }
 
 .channel-empty {
