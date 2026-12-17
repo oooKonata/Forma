@@ -1389,7 +1389,10 @@ onBeforeUnmount(() => {
           />
 
           <template v-if="strokeEnabled">
-          <label class="input-box" :class="{ 'is-disabled': !canEditStroke }">
+          <label
+            class="input-box stroke-width-field"
+            :class="{ 'is-disabled': !canEditStroke }"
+          >
             <div class="field-leading">
               <svg
                 class="control-mark stroke-mark"
@@ -1879,7 +1882,7 @@ onBeforeUnmount(() => {
 
 .corner-grid {
   display: grid;
-  grid-column: 1 / -1;
+  grid-column: 1;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
@@ -2297,6 +2300,12 @@ onBeforeUnmount(() => {
 .paint-row .paint-combo {
   flex: 1;
   min-width: 0;
+}
+
+/* The width field matches the combo width: the right-hand remove button
+   column and its 8px gap stay outside, like the corner radius field. */
+.stroke-width-field {
+  width: calc(100% - 44px);
 }
 
 .channel-empty {
