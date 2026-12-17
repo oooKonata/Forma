@@ -9,6 +9,9 @@ import type { IconPaint } from '@/types/icon'
 export interface StyleDefaults {
   paint: IconPaint
   strokeWidth: number
+  /** Effective channel state; absent derives from paint (legacy callers). */
+  fillActive?: boolean
+  strokeActive?: boolean
   /** Document-level channel opacities; per-element styles may override them. */
   fillOpacity?: number
   strokeOpacity?: number
@@ -23,6 +26,7 @@ export interface ResolvedElementStyle {
   opacity: number
   strokeOpacity: number
   fillOpacity: number
+  strokeDasharray: string
 }
 
 const CAPS: readonly StrokeLinecap[] = ['butt', 'round', 'square']
@@ -32,17 +36,25 @@ export const LINE_CAPS: readonly string[] = CAPS
 export const LINE_JOINS: readonly string[] = JOINS
 
 /** The style an element has when it carries no overrides of its own. */
-export function defaultElementStyle(defaults: StyleDefaults): ResolvedElementStyle {
-  const filled = defaults.paint === 'fill'
+export function channelActive(defaults: StyleDefaults): { fill: boolean; stroke: boolean } {
   return {
-    fill: filled ? 'currentColor' : 'none',
-    stroke: filled ? 'none' : 'currentColor',
+    fill: defaults.fillActive ?? defaults.paint === 'fill',
+    stroke: defaults.strokeActive ?? defaults.paint !== 'fill',
+  }
+}
+
+export function defaultElementStyle(defaults: StyleDefaults): ResolvedElementStyle {
+  const active = channelActive(defaults)
+  return {
+    fill: active.fill ? 'currentColor' : 'none',
+    stroke: active.stroke ? 'currentColor' : 'none',
     strokeWidth: defaults.strokeWidth,
     strokeLinecap: 'round',
     strokeLinejoin: 'round',
     opacity: 1,
     strokeOpacity: defaults.strokeOpacity ?? 1,
     fillOpacity: defaults.fillOpacity ?? 1,
+    strokeDasharray: '',
   }
 }
 
@@ -52,15 +64,18 @@ export function resolveElementStyle(
 ): ResolvedElementStyle {
   const base = defaultElementStyle(defaults)
   if (!style) return base
+  const active = channelActive(defaults)
   return {
-    fill: style.fill ?? base.fill,
-    stroke: style.stroke ?? base.stroke,
-    strokeWidth: style.strokeWidth ?? base.strokeWidth,
-    strokeLinecap: style.strokeLinecap ?? base.strokeLinecap,
-    strokeLinejoin: style.strokeLinejoin ?? base.strokeLinejoin,
+    // A disabled/hidden channel paints nothing, even where an element overrode it.
+    fill: active.fill ? (style.fill ?? base.fill) : 'none',
+    stroke: active.stroke ? (style.stroke ?? base.stroke) : 'none',
+    strokeWidth: active.stroke ? (style.strokeWidth ?? base.strokeWidth) : base.strokeWidth,
+    strokeLinecap: active.stroke ? (style.strokeLinecap ?? base.strokeLinecap) : base.strokeLinecap,
+    strokeLinejoin: active.stroke ? (style.strokeLinejoin ?? base.strokeLinejoin) : base.strokeLinejoin,
     opacity: style.opacity ?? base.opacity,
-    strokeOpacity: style.strokeOpacity ?? base.strokeOpacity,
-    fillOpacity: style.fillOpacity ?? base.fillOpacity,
+    strokeOpacity: active.stroke ? (style.strokeOpacity ?? base.strokeOpacity) : base.strokeOpacity,
+    fillOpacity: active.fill ? (style.fillOpacity ?? base.fillOpacity) : base.fillOpacity,
+    strokeDasharray: active.stroke ? normalizeDasharray(style.strokeDasharray) : '',
   }
 }
 
@@ -79,6 +94,12 @@ export function readElementStyle(
   if (width !== undefined && width !== null && width !== '') {
     const parsed = Number.parseFloat(String(width))
     if (Number.isFinite(parsed) && parsed > 0) style.strokeWidth = parsed
+  }
+
+  const dash = attrs['stroke-dasharray']
+  if (typeof dash === 'string') {
+    const normalized = normalizeDasharray(dash)
+    if (normalized) style.strokeDasharray = normalized
   }
 
   const cap = attrs['stroke-linecap']
@@ -126,6 +147,8 @@ export function styleToAttrs(
   if (style.strokeLinejoin !== undefined) {
     attrs['stroke-linejoin'] = style.strokeLinejoin
   }
+  const dash = normalizeDasharray(style.strokeDasharray)
+  if (dash) attrs['stroke-dasharray'] = dash
   if (style.opacity !== undefined) attrs.opacity = formatStyleNumber(style.opacity)
   if (style.strokeOpacity !== undefined) {
     attrs['stroke-opacity'] = formatStyleNumber(style.strokeOpacity)
@@ -145,6 +168,7 @@ export function styleHasFill(
   style: ElementStyle | undefined,
   defaults: StyleDefaults,
 ): boolean {
+  if (!channelActive(defaults).fill) return false
   const fill = style?.fill ?? defaultElementStyle(defaults).fill
   return fill !== 'none' && fill !== 'transparent'
 }
@@ -160,40 +184,50 @@ export function styleAttributes(
 ): Record<string, string> {
   if (!style) return {}
   const base = defaultElementStyle(defaults)
+  const active = channelActive(defaults)
   const attrs: Record<string, string> = {}
 
-  if (style.fill !== undefined && style.fill !== base.fill) attrs.fill = style.fill
-  if (style.stroke !== undefined && style.stroke !== base.stroke) {
+  if (active.fill && style.fill !== undefined && style.fill !== base.fill) {
+    attrs.fill = style.fill
+  }
+  if (active.stroke && style.stroke !== undefined && style.stroke !== base.stroke) {
     attrs.stroke = style.stroke
   }
   if (
+    active.stroke &&
     style.strokeWidth !== undefined &&
     Math.abs(style.strokeWidth - base.strokeWidth) > 0.0001
   ) {
     attrs['stroke-width'] = formatStyleNumber(style.strokeWidth)
   }
   if (
+    active.stroke &&
     style.strokeLinecap !== undefined &&
     style.strokeLinecap !== base.strokeLinecap
   ) {
     attrs['stroke-linecap'] = style.strokeLinecap
   }
   if (
+    active.stroke &&
     style.strokeLinejoin !== undefined &&
     style.strokeLinejoin !== base.strokeLinejoin
   ) {
     attrs['stroke-linejoin'] = style.strokeLinejoin
   }
+  const dash = normalizeDasharray(style.strokeDasharray)
+  if (active.stroke && dash) attrs['stroke-dasharray'] = dash
   if (style.opacity !== undefined && Math.abs(style.opacity - 1) > 0.0001) {
     attrs.opacity = formatStyleNumber(style.opacity)
   }
   if (
+    active.stroke &&
     style.strokeOpacity !== undefined &&
     Math.abs(style.strokeOpacity - base.strokeOpacity) > 0.0001
   ) {
     attrs['stroke-opacity'] = formatStyleNumber(style.strokeOpacity)
   }
   if (
+    active.fill &&
     style.fillOpacity !== undefined &&
     Math.abs(style.fillOpacity - base.fillOpacity) > 0.0001
   ) {
@@ -228,37 +262,59 @@ export function diffElementStyle(
 ): ElementStyle | undefined {
   if (!style) return undefined
   const base = defaultElementStyle(defaults)
+  const active = channelActive(defaults)
   const next: ElementStyle = {}
-  if (style.fill !== undefined && style.fill !== base.fill) next.fill = style.fill
-  if (style.stroke !== undefined && style.stroke !== base.stroke) next.stroke = style.stroke
+  if (active.fill && style.fill !== undefined && style.fill !== base.fill) next.fill = style.fill
+  if (active.stroke && style.stroke !== undefined && style.stroke !== base.stroke) next.stroke = style.stroke
   if (
+    active.stroke &&
     style.strokeWidth !== undefined &&
     Math.abs(style.strokeWidth - base.strokeWidth) > 0.0001
   ) {
     next.strokeWidth = style.strokeWidth
   }
-  if (style.strokeLinecap !== undefined && style.strokeLinecap !== base.strokeLinecap) {
+  if (active.stroke && style.strokeLinecap !== undefined && style.strokeLinecap !== base.strokeLinecap) {
     next.strokeLinecap = style.strokeLinecap
   }
-  if (style.strokeLinejoin !== undefined && style.strokeLinejoin !== base.strokeLinejoin) {
+  if (active.stroke && style.strokeLinejoin !== undefined && style.strokeLinejoin !== base.strokeLinejoin) {
     next.strokeLinejoin = style.strokeLinejoin
   }
+  const dash = normalizeDasharray(style.strokeDasharray)
+  if (active.stroke && dash) next.strokeDasharray = dash
   if (style.opacity !== undefined && Math.abs(style.opacity - 1) > 0.0001) {
     next.opacity = style.opacity
   }
   if (
+    active.stroke &&
     style.strokeOpacity !== undefined &&
     Math.abs(style.strokeOpacity - base.strokeOpacity) > 0.0001
   ) {
     next.strokeOpacity = style.strokeOpacity
   }
   if (
+    active.fill &&
     style.fillOpacity !== undefined &&
     Math.abs(style.fillOpacity - base.fillOpacity) > 0.0001
   ) {
     next.fillOpacity = style.fillOpacity
   }
   return Object.keys(next).length ? next : undefined
+}
+
+/** Normalizes an SVG stroke-dasharray ("4,2" → "4 2"), or '' when invalid. */
+export function normalizeDasharray(value: string | undefined): string {
+  if (!value) return ''
+  const trimmed = value.trim().toLowerCase()
+  if (!trimmed || trimmed === 'none') return ''
+  const parts = trimmed.split(/[\s,]+/).filter(Boolean)
+  if (!parts.length || parts.length > 12) return ''
+  const numbers: number[] = []
+  for (const part of parts) {
+    const parsed = Number.parseFloat(part)
+    if (!Number.isFinite(parsed) || parsed < 0) return ''
+    numbers.push(Math.round(parsed * 1000) / 1000)
+  }
+  return numbers.every((number) => number === 0) ? '' : numbers.join(' ')
 }
 
 /** Style defaults derived from the values an icon paints with. */

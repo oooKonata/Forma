@@ -1,21 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { storeToRefs } from 'pinia'
+import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import UiIcon from '@/components/UiIcon.vue'
-import ColorPicker from '@/components/ColorPicker.vue'
 import { useEditStore } from '@/stores/edit'
 import type { EditorTool } from '@/types/editor'
-
-withDefaults(defineProps<{ showProps?: boolean }>(), { showProps: true })
 
 const store = useEditStore()
 const {
   tool,
-  strokeWidth,
-  cornerRadius,
-  radiusEditable,
-  radiusLimit,
-  strokeColor,
   canUndo,
   canRedo,
   selected,
@@ -34,18 +27,6 @@ const TOOLS: { id: EditorTool; label: string; icon: string; key: string }[] = [
   { id: 'circle', label: 'Ellipse', icon: 'Circle', key: 'C' },
 ]
 
-/** Toolbar entries shown while point editing replaces the regular tools. */
-const EDIT_TOOLS = [
-  { key: 'move', label: 'Move', icon: 'Move' },
-  { key: 'lasso', label: 'Lasso', icon: 'Lasso' },
-  { key: 'paint', label: 'Paint', icon: 'Paintbrush' },
-  { key: 'bend', label: 'Bend', icon: 'Spline' },
-  { key: 'cut', label: 'Cut', icon: 'Scissors' },
-  { key: 'erase', label: 'Erase', icon: 'Eraser' },
-] as const
-
-type EditToolKey = (typeof EDIT_TOOLS)[number]['key']
-
 /**
  * A pointer-pressed toolbar button keeps focus, and the canvas only handles
  * shortcuts while it owns the keyboard - so clicking Rotate would silently
@@ -57,14 +38,6 @@ const returnKeyboardToCanvas = (event: Event): void => {
   const button = (event.target as HTMLElement | null)?.closest('button')
   if (button && !(button as HTMLButtonElement).disabled) button.blur()
 }
-
-/** Only Move ships; the other point tools are visible placeholders. */
-const chooseEditTool = (key: EditToolKey): void => {
-  if (key === 'move') store.selectAnchor(null)
-}
-
-/** The point tools beyond Move are placeholders; the canvas only ships Move. */
-const isPlannedTool = (key: EditToolKey): boolean => key !== 'move'
 
 /** Point editing only applies to paths and lines. */
 const canEditVector = computed(() => Boolean(selected.value))
@@ -90,25 +63,17 @@ const toggleMode = (): void => {
   else enterVectorEdit()
 }
 
-const colorOpen = ref(false)
-const colorAnchor = ref<HTMLElement | null>(null)
-
 const setTool = (next: EditorTool): void => {
   store.penCancel()
   store.setTool(next)
 }
 
-const openColor = (event: MouseEvent): void => {
-  colorAnchor.value = event.currentTarget as HTMLElement
-  colorOpen.value = true
-}
+const clearConfirmOpen = ref(false)
 
-const onRadius = (event: Event): void => {
-  store.setCornerRadius(Number((event.target as HTMLInputElement).value))
+const confirmClear = (): void => {
+  store.clearAll()
+  clearConfirmOpen.value = false
 }
-
-const display = (value: number): string =>
-  Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/0$/, '')
 </script>
 
 <template>
@@ -177,7 +142,7 @@ const display = (value: number): string =>
             class="tool-button"
             title="Clear canvas"
             :disabled="!elements.length"
-            @click="store.clearAll()"
+            @click="clearConfirmOpen = true"
           >
             <UiIcon name="Eraser" :size="16" :stroke-width="2" />
           </button>
@@ -187,36 +152,17 @@ const display = (value: number): string =>
       <template v-else>
         <div class="tool-cluster" role="toolbar" aria-label="Point editing">
           <button
-            v-for="entry in EDIT_TOOLS"
-            :key="entry.key"
             type="button"
-            class="edit-tool"
-            :class="{ 'is-active': entry.key === 'move' }"
-            :aria-label="entry.label"
-            :aria-pressed="entry.key === 'move'"
-            :aria-disabled="isPlannedTool(entry.key)"
-            :disabled="isPlannedTool(entry.key)"
-            :title="isPlannedTool(entry.key) ? '开发中 · Coming soon' : entry.label"
-            @click="chooseEditTool(entry.key)"
+            class="edit-tool is-active"
+            aria-label="Move points"
+            aria-pressed="true"
+            title="Move points"
+            @click="store.selectAnchor(null)"
           >
-            <UiIcon :name="entry.icon" :size="16" :stroke-width="2" />
-            <span>{{ entry.label }}</span>
+            <UiIcon name="Move" :size="16" :stroke-width="2" />
+            <span>Move</span>
           </button>
         </div>
-
-        <span class="divider" aria-hidden="true" />
-
-        <button
-          type="button"
-          class="edit-tool"
-          disabled
-          aria-disabled="true"
-          aria-label="More"
-          title="开发中 · Coming soon"
-        >
-          <span>More</span>
-          <UiIcon name="ChevronDown" :size="16" :stroke-width="2" />
-        </button>
       </template>
 
       <span class="spacer" />
@@ -273,59 +219,14 @@ const display = (value: number): string =>
       </div>
     </div>
 
-    <div v-if="showProps" class="toolbar-row toolbar-props">
-      <label class="range-field">
-        <span class="range-label">Stroke</span>
-        <input
-          v-model.number="strokeWidth"
-          class="range"
-          type="range"
-          min="0.5"
-          max="4"
-          step="0.25"
-          aria-label="Stroke width"
-        />
-        <span class="range-value">{{ display(strokeWidth) }}px</span>
-      </label>
-
-      <label
-        class="range-field"
-        :class="{ 'is-disabled': !radiusEditable }"
-        :title="radiusEditable ? 'Corner radius' : 'Select a rectangle to round its corners'"
-      >
-        <span class="range-label">Radius</span>
-        <input
-          class="range"
-          type="range"
-          min="0"
-          :max="radiusLimit"
-          step="0.5"
-          :disabled="!radiusEditable"
-          :value="cornerRadius"
-          aria-label="Corner radius"
-          @input="onRadius"
-        />
-        <span class="range-value">{{ display(cornerRadius) }}</span>
-      </label>
-
-      <div class="color-field">
-        <button
-          type="button"
-          class="color-swatch"
-          :style="{ background: strokeColor }"
-          title="Stroke colour"
-          aria-label="Stroke colour"
-          @click="openColor"
-        />
-        <span class="color-hex">{{ strokeColor.toUpperCase() }}</span>
-        <ColorPicker
-          v-if="colorOpen"
-          v-model="strokeColor"
-          :anchor="colorAnchor"
-          @close="colorOpen = false"
-        />
-      </div>
-    </div>
+    <ConfirmDialog
+      :open="clearConfirmOpen"
+      title="Clear the canvas?"
+      body="Every element on the artboard will be removed. You can still undo this change."
+      confirm-label="Clear"
+      @confirm="confirmClear"
+      @cancel="clearConfirmOpen = false"
+    />
   </div>
 </template>
 
@@ -342,13 +243,6 @@ const display = (value: number): string =>
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.toolbar-props {
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
-  gap: 20px;
 }
 
 .tool-cluster {
@@ -438,102 +332,5 @@ const display = (value: number): string =>
 
 .spacer {
   flex: 1;
-}
-
-.range-field {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 190px;
-}
-
-.range-field.is-disabled {
-  opacity: 0.4;
-}
-
-.range-label {
-  color: var(--muted);
-  font-size: var(--text-small);
-  font-weight: 450;
-  white-space: nowrap;
-}
-
-.range-value {
-  width: 38px;
-  color: var(--ink);
-  font-size: var(--text-small);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-.range {
-  width: 104px;
-  height: 16px;
-  margin: 0;
-  appearance: none;
-  background: transparent;
-  cursor: pointer;
-}
-
-.range::-webkit-slider-runnable-track {
-  height: 2px;
-  background: var(--line-strong);
-}
-
-.range::-webkit-slider-thumb {
-  width: 12px;
-  height: 12px;
-  margin-top: -5px;
-  appearance: none;
-  border: 1.5px solid var(--ink);
-  border-radius: 50%;
-  background: var(--paper-card);
-}
-
-.range::-moz-range-track {
-  height: 2px;
-  background: var(--line-strong);
-}
-
-.range::-moz-range-thumb {
-  width: 10px;
-  height: 10px;
-  border: 1.5px solid var(--ink);
-  border-radius: 50%;
-  background: var(--paper-card);
-}
-
-.range:disabled {
-  cursor: default;
-}
-
-.range:focus-visible {
-  outline: 1px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.color-field {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
-}
-
-.color-swatch {
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: 1px solid var(--line-strong);
-  border-radius: 50%;
-  cursor: pointer;
-}
-
-.color-hex {
-  width: 62px;
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: var(--text-caption);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.02em;
 }
 </style>

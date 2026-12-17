@@ -3,6 +3,9 @@ import type { IconNode } from 'lucide'
 /** How the glyph is painted: Lucide's line set or a filled vector. */
 export type IconPaint = 'stroke' | 'fill'
 
+/** A paint channel that exists on the icon ("deleted" = enabled false). */
+export type IconChannel = 'fill' | 'stroke'
+
 /**
  * A library is the top level of the catalogue: the shipped Lucide set, the
  * default "Custom" bucket, or a library the user created. Categories and icons
@@ -39,6 +42,11 @@ export type CustomIconSource = {
 
 export type CustomIconMeta = {
   paint: IconPaint
+  /** Paint channels: enabled = exists, visible = eye toggle. Absent = legacy, derived from paint. */
+  fillEnabled?: boolean
+  fillVisible?: boolean
+  strokeEnabled?: boolean
+  strokeVisible?: boolean
   /** Fill / stroke colours chosen in the editor; absent = app setting. */
   fillColor?: string
   strokeColor?: string

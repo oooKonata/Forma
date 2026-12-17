@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import type { IconNode } from 'lucide'
 import type { IconPaint } from '@/types/icon'
+import { resolveIconChannels } from '@/utils/icon-channels'
 import { substituteCurrentColor } from '@/utils/element-style'
 
 const props = withDefaults(
@@ -16,6 +17,11 @@ const props = withDefaults(
     strokeColor?: string
     fillOpacity?: number
     strokeOpacity?: number
+    /** Paint channels; absent flags derive from paint for legacy icons. */
+    fillEnabled?: boolean
+    fillVisible?: boolean
+    strokeEnabled?: boolean
+    strokeVisible?: boolean
   }>(),
   {
     size: 20,
@@ -26,11 +32,30 @@ const props = withDefaults(
     strokeColor: undefined,
     fillOpacity: 1,
     strokeOpacity: 1,
+    fillEnabled: undefined,
+    fillVisible: undefined,
+    strokeEnabled: undefined,
+    strokeVisible: undefined,
   },
 )
 
-const fillColor = computed(() => props.fillColor ?? props.color)
-const strokeColor = computed(() => props.strokeColor ?? props.color)
+const channels = computed(() =>
+  resolveIconChannels({
+    paint: props.paint,
+    fillEnabled: props.fillEnabled,
+    fillVisible: props.fillVisible,
+    strokeEnabled: props.strokeEnabled,
+    strokeVisible: props.strokeVisible,
+  }),
+)
+const fillColor = computed(() => {
+  const value = props.fillColor ?? props.color
+  return value === 'currentColor' ? props.color : value
+})
+const strokeColor = computed(() => {
+  const value = props.strokeColor ?? props.color
+  return value === 'currentColor' ? props.color : value
+})
 
 /**
  * `currentColor` in a fill attribute must resolve to the fill colour and in a
@@ -45,9 +70,14 @@ const elements = computed(() =>
         next[key] = value
         continue
       }
-      if (key === 'fill') next[key] = substituteCurrentColor(value, fillColor.value)
-      else if (key === 'stroke') {
-        next[key] = substituteCurrentColor(value, strokeColor.value)
+      if (key === 'fill') {
+        next[key] = channels.value.fillActive
+          ? substituteCurrentColor(value, fillColor.value)
+          : 'none'
+      } else if (key === 'stroke') {
+        next[key] = channels.value.strokeActive
+          ? substituteCurrentColor(value, strokeColor.value)
+          : 'none'
       } else next[key] = value
     }
     return [tag, next] as IconNode[number]
@@ -61,13 +91,13 @@ const elements = computed(() =>
     :width="size"
     :height="size"
     viewBox="0 0 24 24"
-    :fill="paint === 'fill' ? fillColor : 'none'"
-    :stroke="paint === 'fill' ? 'none' : strokeColor"
-    :fill-opacity="fillOpacity"
-    :stroke-opacity="strokeOpacity"
-    :stroke-width="strokeWidth"
-    stroke-linecap="round"
-    stroke-linejoin="round"
+    :fill="channels.fillActive ? fillColor : 'none'"
+    :stroke="channels.strokeActive ? strokeColor : 'none'"
+    :fill-opacity="channels.fillActive ? fillOpacity : undefined"
+    :stroke-opacity="channels.strokeActive ? strokeOpacity : undefined"
+    :stroke-width="channels.strokeActive ? strokeWidth : undefined"
+    :stroke-linecap="channels.strokeActive ? 'round' : undefined"
+    :stroke-linejoin="channels.strokeActive ? 'round' : undefined"
     :style="{ color: strokeColor }"
     aria-hidden="true"
     focusable="false"

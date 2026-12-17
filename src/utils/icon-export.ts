@@ -1,11 +1,9 @@
-import type { IconNode } from 'lucide'
-import type { IconPaint } from '@/types/icon'
+import { parseSvgMarkup, type NormalizedNode } from '@/utils/svg-normalize'
 
 export type IconExportInput = {
   name: string
-  nodes: IconNode
-  paint: IconPaint
-  strokeWidth: number
+  /** Canonical SVG markup — the exported component must match it exactly. */
+  svg: string
 }
 
 const JSX_ATTR_NAMES: Record<string, string> = {
@@ -24,6 +22,26 @@ const JSX_ATTR_NAMES: Record<string, string> = {
   'stop-opacity': 'stopOpacity',
 }
 
+const NUMERIC_ATTRS = new Set([
+  'width',
+  'height',
+  'stroke-width',
+  'fill-opacity',
+  'stroke-opacity',
+  'opacity',
+  'x',
+  'y',
+  'x1',
+  'y1',
+  'x2',
+  'y2',
+  'rx',
+  'ry',
+  'cx',
+  'cy',
+  'r',
+])
+
 export const componentName = (value: string): string => {
   const parts = value
     .replace(/\.svg$/i, '')
@@ -41,63 +59,39 @@ const jsxAttrName = (key: string): string => {
   return key.replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase())
 }
 
-const jsxStyle = (value: string): string => {
-  const declarations = value
-    .split(';')
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .map((part) => {
-      const index = part.indexOf(':')
-      if (index < 0) return ''
-      const key = part.slice(0, index).trim().replace(/-([a-z])/g, (_, l: string) => l.toUpperCase())
-      const raw = part.slice(index + 1).trim()
-      const numeric = /^-?[0-9.]+$/.test(raw)
-      return `${key}: ${numeric ? raw : JSON.stringify(raw)}`
-    })
-    .filter(Boolean)
-    .join(', ')
-  return `{{ ${declarations} }}`
-}
-
-const jsxNode = (tag: string, attrs: Record<string, unknown>): string => {
-  const entries = Object.entries(attrs)
-    .filter(([, value]) => value !== undefined && value !== null)
+const jsxAttrs = (attrs: Record<string, string>): string =>
+  Object.entries(attrs)
     .map(([key, value]) => {
       const name = jsxAttrName(key)
-      if (key === 'style' && typeof value === 'string') {
-        return `${name}=${jsxStyle(value)}`
+      if (NUMERIC_ATTRS.has(key) && /^-?[0-9.]+$/.test(value)) {
+        return `${name}={${value}}`
       }
-      if (typeof value === 'number') return `${name}={${value}}`
-      return `${name}=${JSON.stringify(String(value))}`
+      return `${name}=${JSON.stringify(value)}`
     })
-  return `<${tag}${entries.length ? ` ${entries.join(' ')}` : ''} />`
+    .join(' ')
+
+const jsxNode = ({ tag, attrs }: NormalizedNode): string => {
+  const serialized = jsxAttrs(attrs)
+  return `<${tag}${serialized ? ` ${serialized}` : ''} />`
 }
 
-export const buildReactComponent = ({
-  name,
-  nodes,
-  paint,
-  strokeWidth,
-}: IconExportInput): string => {
+export const buildReactComponent = ({ name, svg }: IconExportInput): string => {
   const component = componentName(name)
-  const children = nodes
-    .map(([tag, attrs]) => `      ${jsxNode(tag, attrs)}`)
+  const parsed = parseSvgMarkup(svg)
+  const rootAttrs = parsed?.rootAttrs ?? {}
+  const children = (parsed?.children ?? [])
+    .map((node) => `      ${jsxNode(node)}`)
     .join('\n')
-  const filled = paint === 'fill'
+  const rootPaint = jsxAttrs(rootAttrs)
   return `import type { SVGProps } from 'react'
 
 export function ${component}(props: SVGProps<SVGSVGElement>) {
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
-      width="24"
-      height="24"
-      viewBox="0 0 24 24"
-      fill="${filled ? 'currentColor' : 'none'}"
-      stroke="${filled ? 'none' : 'currentColor'}"
-      strokeWidth={${Number(strokeWidth.toFixed(3))}}
-      strokeLinecap="round"
-      strokeLinejoin="round"
+      width={${parsed?.width ?? 24}}
+      height={${parsed?.height ?? 24}}
+      viewBox=${JSON.stringify(parsed?.viewBox ?? '0 0 24 24')}${rootPaint ? `\n      ${rootPaint}` : ''}
       {...props}
     >
 ${children}
@@ -107,38 +101,31 @@ ${children}
 `
 }
 
-const vueNode = (tag: string, attrs: Record<string, unknown>): string => {
-  const entries = Object.entries(attrs)
-    .filter(([, value]) => value !== undefined && value !== null)
-    .map(([key, value]) => {
-      const raw = typeof value === 'number' ? String(value) : String(value)
-      const escaped = raw
-        .replaceAll('&', '&amp;')
-        .replaceAll('"', '&quot;')
-        .replaceAll('<', '&lt;')
-        .replaceAll('>', '&gt;')
-      return `${key}="${escaped}"`
-    })
-  return `    <${tag}${entries.length ? ` ${entries.join(' ')}` : ''} />`
+const escapeVueAttribute = (value: string): string =>
+  value
+    .replaceAll('&', '&amp;')
+    .replaceAll('"', '&quot;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+
+const vueAttrs = (attrs: Record<string, string>): string =>
+  Object.entries(attrs)
+    .map(([key, value]) => `${key}="${escapeVueAttribute(value)}"`)
+    .join(' ')
+
+const vueNode = ({ tag, attrs }: NormalizedNode): string => {
+  const serialized = vueAttrs(attrs)
+  return `    <${tag}${serialized ? ` ${serialized}` : ''} />`
 }
 
-export const buildVueComponent = ({
-  nodes,
-  paint,
-  strokeWidth,
-}: IconExportInput): string => {
-  const children = nodes.map(([tag, attrs]) => vueNode(tag, attrs)).join('\n')
-  const filled = paint === 'fill'
-  const width = Number(strokeWidth.toFixed(3))
+export const buildVueComponent = ({ svg }: IconExportInput): string => {
+  const parsed = parseSvgMarkup(svg)
+  const rootAttrs = parsed?.rootAttrs ?? {}
+  const children = (parsed?.children ?? []).map(vueNode).join('\n')
+  const rootPaint = vueAttrs(rootAttrs)
+  const defaultSize = /^[0-9.]+$/.test(parsed?.width ?? '') ? parsed?.width : '24'
   return `<script setup lang="ts">
-withDefaults(
-  defineProps<{
-    size?: number
-    color?: string
-    strokeWidth?: number
-  }>(),
-  { size: 24, color: 'currentColor', strokeWidth: ${width} },
-)
+withDefaults(defineProps<{ size?: number }>(), { size: ${defaultSize} })
 </script>
 
 <template>
@@ -146,13 +133,7 @@ withDefaults(
     xmlns="http://www.w3.org/2000/svg"
     :width="size"
     :height="size"
-    viewBox="0 0 24 24"
-    fill="${filled ? 'currentColor' : 'none'}"
-    stroke="${filled ? 'none' : 'currentColor'}"
-    :stroke-width="strokeWidth"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-    :style="{ color }"
+    viewBox="${escapeVueAttribute(parsed?.viewBox ?? '0 0 24 24')}"${rootPaint ? `\n    ${rootPaint}` : ''}
   >
 ${children}
   </svg>

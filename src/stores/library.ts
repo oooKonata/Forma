@@ -12,6 +12,7 @@ import type {
   LibraryIcon,
   LibraryId,
 } from '@/types/icon'
+import { channelFlags, resolveIconWithChannels } from '@/utils/icon-channels'
 import { searchIcons } from '@/utils/icon-search'
 import {
   loadCustomLibrary,
@@ -68,18 +69,33 @@ export const slugify = (value: string): string => {
   return slug || 'icon'
 }
 
+const normalizeAliases = (aliases: string[] | undefined): string[] => {
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const raw of aliases ?? []) {
+    const alias = raw.trim()
+    if (!alias || seen.has(alias.toLowerCase())) continue
+    seen.add(alias.toLowerCase())
+    result.push(alias)
+  }
+  return result
+}
+
 const hydrate = (
   entry: StoredCustomIcon,
   categoryLabel: string,
-): LibraryIcon => ({
+): LibraryIcon => {
+  const resolved = resolveIconWithChannels(entry, entry.nodes)
+  return {
   name: entry.name,
-  nodes: entry.nodes,
+  nodes: resolved.nodes,
   aliases: entry.aliases,
   searchText: [entry.name, ...entry.aliases, categoryLabel]
     .join(' ')
     .toLowerCase(),
   custom: {
     paint: entry.paint,
+    ...channelFlags(resolved.channels),
     fillColor: entry.fillColor,
     strokeColor: entry.strokeColor,
     fillOpacity: entry.fillOpacity,
@@ -91,12 +107,18 @@ const hydrate = (
     isNew: entry.isNew,
     source: entry.source,
   },
-})
+  }
+}
 
 export type CustomIconInput = {
   name: string
   nodes: LibraryIcon['nodes']
+  aliases?: string[]
   paint: IconPaint
+  fillEnabled?: boolean
+  fillVisible?: boolean
+  strokeEnabled?: boolean
+  strokeVisible?: boolean
   fillColor?: string
   strokeColor?: string
   fillOpacity?: number
@@ -450,13 +472,18 @@ export const useLibraryStore = defineStore('library', () => {
       : undefined
     const categoryLabel = category?.label ?? ''
 
+    const aliases = normalizeAliases(input.aliases)
     const icon: LibraryIcon = {
       name,
       nodes: input.nodes,
-      aliases: [],
-      searchText: [name, categoryLabel].join(' ').toLowerCase(),
+      aliases,
+      searchText: [name, ...aliases, categoryLabel].join(' ').toLowerCase(),
       custom: {
         paint: input.paint,
+        fillEnabled: input.fillEnabled,
+        fillVisible: input.fillVisible,
+        strokeEnabled: input.strokeEnabled,
+        strokeVisible: input.strokeVisible,
         fillColor: input.fillColor,
         strokeColor: input.strokeColor,
         fillOpacity: input.fillOpacity,
@@ -490,7 +517,12 @@ export const useLibraryStore = defineStore('library', () => {
       categoryId: CustomCategoryId | null
       libraryId: LibraryId
       nodes?: LibraryIcon['nodes']
+      aliases?: string[]
       paint?: IconPaint
+      fillEnabled?: boolean
+      fillVisible?: boolean
+      strokeEnabled?: boolean
+      strokeVisible?: boolean
       fillColor?: string
       strokeColor?: string
       fillOpacity?: number
@@ -538,12 +570,23 @@ export const useLibraryStore = defineStore('library', () => {
             ...icon,
             name,
             nodes: input.nodes ?? icon.nodes,
-            searchText: [name, categoryLabel].join(' ').toLowerCase(),
+            aliases: input.aliases ? normalizeAliases(input.aliases) : icon.aliases,
+            searchText: [
+              name,
+              ...(input.aliases ? normalizeAliases(input.aliases) : icon.aliases),
+              categoryLabel,
+            ]
+              .join(' ')
+              .toLowerCase(),
             custom: {
               ...icon.custom,
               categoryId: category?.id ?? null,
               libraryId,
               paint: input.paint ?? icon.custom.paint,
+              fillEnabled: input.fillEnabled ?? icon.custom.fillEnabled,
+              fillVisible: input.fillVisible ?? icon.custom.fillVisible,
+              strokeEnabled: input.strokeEnabled ?? icon.custom.strokeEnabled,
+              strokeVisible: input.strokeVisible ?? icon.custom.strokeVisible,
               fillColor: input.fillColor ?? icon.custom.fillColor,
               strokeColor: input.strokeColor ?? icon.custom.strokeColor,
               fillOpacity: input.fillOpacity ?? icon.custom.fillOpacity,
@@ -704,6 +747,18 @@ export const useLibraryStore = defineStore('library', () => {
             nodes: icon.nodes,
             aliases: icon.aliases,
             paint: icon.custom.paint,
+            ...(icon.custom.fillEnabled !== undefined
+              ? { fillEnabled: icon.custom.fillEnabled }
+              : {}),
+            ...(icon.custom.fillVisible !== undefined
+              ? { fillVisible: icon.custom.fillVisible }
+              : {}),
+            ...(icon.custom.strokeEnabled !== undefined
+              ? { strokeEnabled: icon.custom.strokeEnabled }
+              : {}),
+            ...(icon.custom.strokeVisible !== undefined
+              ? { strokeVisible: icon.custom.strokeVisible }
+              : {}),
             ...(icon.custom.fillColor !== undefined
               ? { fillColor: icon.custom.fillColor }
               : {}),

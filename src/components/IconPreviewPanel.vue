@@ -10,6 +10,7 @@ import { useIconActions } from '@/composables/useIconActions'
 import { ICON_CATEGORIES, getIconCategory } from '@/data/icon-categories'
 import { useLibraryStore } from '@/stores/library'
 import { useSettingsStore } from '@/stores/settings'
+import { resolveIconChannels } from '@/utils/icon-channels'
 import { writeClipboard } from '@/utils/clipboard'
 
 const PREVIEW_SIZE = 96
@@ -60,6 +61,9 @@ const selectedStrokeOpacity = computed(
 )
 const selectedStroke = computed(
   () => selectedIcon.value?.custom?.strokeWidth ?? strokeWidth.value,
+)
+const selectedChannels = computed(() =>
+  resolveIconChannels(selectedIcon.value?.custom ?? { paint: selectedPaint.value }),
 )
 
 /** Opens the metadata editor; builtin artwork is copied on save. */
@@ -261,6 +265,10 @@ onBeforeUnmount(() => {
         :stroke-color="selectedStrokeColor"
         :fill-opacity="selectedFillOpacity"
         :stroke-opacity="selectedStrokeOpacity"
+        :fill-enabled="selectedChannels.fillEnabled"
+        :fill-visible="selectedChannels.fillVisible"
+        :stroke-enabled="selectedChannels.strokeEnabled"
+        :stroke-visible="selectedChannels.strokeVisible"
       />
     </div>
 

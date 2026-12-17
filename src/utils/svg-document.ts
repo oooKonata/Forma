@@ -125,6 +125,8 @@ export interface SvgExportOptions {
   strokeColor?: string
   fillOpacity?: number
   strokeOpacity?: number
+  fillActive?: boolean
+  strokeActive?: boolean
 }
 
 export function elementsToSvg(
@@ -137,11 +139,15 @@ export function elementsToSvg(
   const strokeColor = options.strokeColor ?? 'currentColor'
   const fillOpacity = options.fillOpacity ?? 1
   const strokeOpacity = options.strokeOpacity ?? 1
+  const fillActive = options.fillActive ?? paint === 'fill'
+  const strokeActive = options.strokeActive ?? paint !== 'fill'
   const defaults: StyleDefaults = {
     paint,
     strokeWidth,
     fillOpacity,
     strokeOpacity,
+    fillActive,
+    strokeActive,
   }
   const body = elements
     .map(
@@ -149,7 +155,6 @@ export function elementsToSvg(
         `  ${elementToMarkup(element, { defaults, fillColor, strokeColor })}`,
     )
     .join('\n')
-  const filled = paint === 'fill'
 
   return [
     '<svg',
@@ -157,13 +162,21 @@ export function elementsToSvg(
     '  width="24"',
     '  height="24"',
     '  viewBox="0 0 24 24"',
-    `  fill="${filled ? fillColor : 'none'}"`,
-    `  stroke="${filled ? 'none' : strokeColor}"`,
-    `  stroke-width="${num(strokeWidth)}"`,
-    ...(fillOpacity !== 1 ? [`  fill-opacity="${num(fillOpacity)}"`] : []),
-    ...(strokeOpacity !== 1 ? [`  stroke-opacity="${num(strokeOpacity)}"`] : []),
-    '  stroke-linecap="round"',
-    '  stroke-linejoin="round"',
+    `  fill="${fillActive ? fillColor : 'none'}"`,
+    `  stroke="${strokeActive ? strokeColor : 'none'}"`,
+    ...(strokeActive
+      ? [
+          `  stroke-width="${num(strokeWidth)}"`,
+          ...(strokeOpacity !== 1
+            ? [`  stroke-opacity="${num(strokeOpacity)}"`]
+            : []),
+          '  stroke-linecap="round"',
+          '  stroke-linejoin="round"',
+        ]
+      : []),
+    ...(fillActive && fillOpacity !== 1
+      ? [`  fill-opacity="${num(fillOpacity)}"`]
+      : []),
     '>',
     body,
     '</svg>',
@@ -230,6 +243,7 @@ export function parseSvgDocument(text: string): ParsedDocument {
         'stroke-width': node.getAttribute('stroke-width') ?? undefined,
         'stroke-linecap': node.getAttribute('stroke-linecap') ?? undefined,
         'stroke-linejoin': node.getAttribute('stroke-linejoin') ?? undefined,
+        'stroke-dasharray': node.getAttribute('stroke-dasharray') ?? undefined,
         opacity: node.getAttribute('opacity') ?? undefined,
         'stroke-opacity': node.getAttribute('stroke-opacity') ?? undefined,
         'fill-opacity': node.getAttribute('fill-opacity') ?? undefined,

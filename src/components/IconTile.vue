@@ -5,6 +5,7 @@ import IconGlyph from '@/components/IconGlyph.vue'
 import { hideIconTooltip, showIconTooltip } from '@/composables/iconTooltip'
 import { useLibraryStore } from '@/stores/library'
 import { useSettingsStore } from '@/stores/settings'
+import { resolveIconChannels } from '@/utils/icon-channels'
 import type { LibraryIcon } from '@/types/icon'
 
 const props = defineProps<{
@@ -18,6 +19,9 @@ const settings = useSettingsStore()
 const { selectedName } = storeToRefs(library)
 
 const iconPaint = computed(() => props.icon.custom?.paint ?? 'stroke')
+const iconChannels = computed(() =>
+  resolveIconChannels(props.icon.custom ?? { paint: iconPaint.value }),
+)
 const iconFillColor = computed(
   () =>
     props.icon.custom?.fillColor ??
@@ -68,17 +72,8 @@ const onFocus = (event: FocusEvent) => {
     <button
       type="button"
       class="tile"
-      :style="{
-        '--icon-fill-color': iconFillColor,
-        '--icon-stroke-color': iconStrokeColor,
-        '--icon-fill-opacity': String(iconFillOpacity),
-        '--icon-stroke-opacity': String(iconStrokeOpacity),
-        '--icon-color': iconStrokeColor,
-        '--icon-stroke': String(iconStroke),
-      }"
       :class="{
         'is-selected': isSelected,
-        'is-fill': iconPaint === 'fill',
         'is-custom': !!icon.custom,
         'is-new': isNew,
       }"
@@ -99,6 +94,10 @@ const onFocus = (event: FocusEvent) => {
         :stroke-color="iconStrokeColor"
         :fill-opacity="iconFillOpacity"
         :stroke-opacity="iconStrokeOpacity"
+        :fill-enabled="iconChannels.fillEnabled"
+        :fill-visible="iconChannels.fillVisible"
+        :stroke-enabled="iconChannels.strokeEnabled"
+        :stroke-visible="iconChannels.strokeVisible"
       />
     </button>
   </li>
@@ -160,16 +159,6 @@ const onFocus = (event: FocusEvent) => {
   height: var(--icon-size, 24px);
   flex: none;
   overflow: visible;
-  stroke: var(--icon-stroke-color, var(--icon-color, currentColor));
-  stroke-width: var(--icon-stroke, 2);
-  stroke-opacity: var(--icon-stroke-opacity, 1);
-  fill-opacity: var(--icon-fill-opacity, 1);
-}
-
-/* Filled imports paint their solid shapes with the fill colour variable. */
-.tile.is-fill :deep(svg) {
-  fill: var(--icon-fill-color, var(--icon-color, currentColor));
-  stroke: none;
 }
 
 /* A quiet dot marks artwork the user imported, without touching the glyph. */

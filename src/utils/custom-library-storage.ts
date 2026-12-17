@@ -24,6 +24,11 @@ export type StoredCustomIcon = {
   nodes: IconNode
   aliases: string[]
   paint: IconPaint
+  /** Paint channels: enabled = exists, visible = eye toggle. Absent = legacy. */
+  fillEnabled?: boolean
+  fillVisible?: boolean
+  strokeEnabled?: boolean
+  strokeVisible?: boolean
   /** Per-icon paint overrides; absent = fall back to the app settings. */
   fillColor?: string
   strokeColor?: string
@@ -180,6 +185,10 @@ const readIcons = (
         ? entry.aliases.filter((alias): alias is string => typeof alias === 'string')
         : [],
       paint: isPaint(entry.paint) ? entry.paint : 'stroke',
+      ...(typeof entry.fillEnabled === 'boolean' ? { fillEnabled: entry.fillEnabled } : {}),
+      ...(typeof entry.fillVisible === 'boolean' ? { fillVisible: entry.fillVisible } : {}),
+      ...(typeof entry.strokeEnabled === 'boolean' ? { strokeEnabled: entry.strokeEnabled } : {}),
+      ...(typeof entry.strokeVisible === 'boolean' ? { strokeVisible: entry.strokeVisible } : {}),
       // Older builds stored one `color` for both channels; split it on load.
       ...(readColor(entry.fillColor) ?? readColor(entry.color)
         ? { fillColor: readColor(entry.fillColor) ?? readColor(entry.color) }

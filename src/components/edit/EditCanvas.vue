@@ -14,6 +14,7 @@ import type {
 } from '@/types/editor'
 import { RECT_RADIUS_MAX, clampRectRadii, rectRadii } from '@/utils/rect-path'
 import { resolveElementStyle, substituteCurrentColor } from '@/utils/element-style'
+import { resolveIconChannels } from '@/utils/icon-channels'
 import {
   commandsToD,
   movePathAnchor,
@@ -116,6 +117,10 @@ const {
   strokeColor,
   fillOpacity,
   strokeOpacity,
+  fillEnabled,
+  fillVisible,
+  strokeEnabled,
+  strokeVisible,
   paint,
   snap,
   snapStep,
@@ -1850,11 +1855,23 @@ onBeforeUnmount(() => {
   resizeObserver?.disconnect()
 })
 
+const channels = computed(() =>
+  resolveIconChannels({
+    paint: paint.value,
+    fillEnabled: fillEnabled.value,
+    fillVisible: fillVisible.value,
+    strokeEnabled: strokeEnabled.value,
+    strokeVisible: strokeVisible.value,
+  }),
+)
+
 const styleDefaults = computed(() => ({
   paint: paint.value,
   strokeWidth: strokeWidth.value,
   fillOpacity: fillOpacity.value,
   strokeOpacity: strokeOpacity.value,
+  fillActive: channels.value.fillActive,
+  strokeActive: channels.value.strokeActive,
 }))
 
 const resolvedStyle = (element: EditorElement) =>
@@ -1863,8 +1880,12 @@ const resolvedStyle = (element: EditorElement) =>
 const elementStyleVars = (element: EditorElement) => {
   const style = resolvedStyle(element)
   return {
-    '--fill': substituteCurrentColor(style.fill, fillColor.value),
-    '--stroke': substituteCurrentColor(style.stroke, strokeColor.value),
+    '--fill': channels.value.fillActive
+      ? substituteCurrentColor(style.fill, fillColor.value)
+      : 'none',
+    '--stroke': channels.value.strokeActive
+      ? substituteCurrentColor(style.stroke, strokeColor.value)
+      : 'none',
     '--stroke-width': style.strokeWidth,
     '--linecap': style.strokeLinecap,
     '--linejoin': style.strokeLinejoin,
@@ -1895,12 +1916,12 @@ const elementClass = (id: string): string => {
     tabindex="0"
     :class="[
       `tool-${tool}`,
-      { 'is-object-mode': showObjectHandles, 'is-filled': paint === 'fill' },
+      { 'is-object-mode': showObjectHandles, 'is-filled': channels.fillActive },
     ]"
     :style="{
       cursor: canvasCursor,
       '--point-cursor': POINT_CURSOR,
-      '--draft-color': paint === 'fill' ? fillColor : strokeColor,
+      '--draft-color': channels.strokeActive ? strokeColor : fillColor,
     }"
     @pointerdown="onPointerDown"
     @pointermove="onPointerMove"

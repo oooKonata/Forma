@@ -9,7 +9,9 @@ import EditCanvas from '@/components/edit/EditCanvas.vue'
 import EditToolbar from '@/components/edit/EditToolbar.vue'
 import ElementList from '@/components/icon-editor/ElementList.vue'
 import ExportDialog from '@/components/icon-editor/ExportDialog.vue'
+import IconGlyph from '@/components/IconGlyph.vue'
 import UiIcon from '@/components/UiIcon.vue'
+import { useToast } from '@/composables/useToast'
 import {
   STROKE_MAX,
   STROKE_MIN,
@@ -18,6 +20,7 @@ import {
 } from '@/constants/settings'
 import { useLibraryStore, slugify } from '@/stores/library'
 import { useSettingsStore } from '@/stores/settings'
+import { resolveIconWithChannels } from '@/utils/icon-channels'
 import { useEditStore } from '@/stores/edit'
 import { elementsToNodes, nodesToElements } from '@/utils/icon-nodes'
 import type {
@@ -25,6 +28,7 @@ import type {
   IconPaint,
   LibraryId,
 } from '@/types/icon'
+import type { PathElement } from '@/types/editor'
 
 /**
  * One icon editor, shared by /import and /edit (and anything else that needs to
@@ -44,6 +48,11 @@ const props = withDefaults(
     initialFillOpacity?: number
     initialStrokeOpacity?: number
     initialStrokeWidth?: number
+    initialFillEnabled?: boolean
+    initialFillVisible?: boolean
+    initialStrokeEnabled?: boolean
+    initialStrokeVisible?: boolean
+    initialAliases?: string[]
     /** Import may target the shipped Lucide set; edit stays in user libraries. */
     allowBuiltinLibrary?: boolean
     /** Ignore this icon when checking duplicate names (rename in place). */
@@ -70,7 +79,12 @@ const emit = defineEmits<{
       libraryId: LibraryId
       categoryId: CustomCategoryId | null
       nodes: IconNode
+      aliases: string[]
       paint: IconPaint
+      fillEnabled: boolean
+      fillVisible: boolean
+      strokeEnabled: boolean
+      strokeVisible: boolean
       fillColor: string
       strokeColor: string
       fillOpacity: number
@@ -85,6 +99,7 @@ const emit = defineEmits<{
 const library = useLibraryStore()
 const settings = useSettingsStore()
 const editor = useEditStore()
+const toast = useToast()
 const { customCategories, libraries, customLibraries } = storeToRefs(library)
 const {
   fillColor,
@@ -96,6 +111,10 @@ const {
   selected,
   selectedIds,
   elements,
+  fillEnabled,
+  fillVisible,
+  strokeEnabled,
+  strokeVisible,
 } = storeToRefs(editor)
 const {
   cornerRadius,
@@ -251,6 +270,21 @@ const onNumberFieldKeydown = (
 }
 
 const name = ref(props.initialName)
+const aliasesText = ref((props.initialAliases ?? []).join(', '))
+const parsedAliases = computed<string[]>(() => {
+  const seen = new Set<string>()
+  const list: string[] = []
+  for (const raw of aliasesText.value.split(/[,，]/)) {
+    const alias = raw.trim()
+    if (!alias) continue
+    const key = alias.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    list.push(alias)
+  }
+  return list
+})
+const aliasesKey = computed(() => parsedAliases.value.join('|'))
 const libraryId = ref<LibraryId>(props.initialLibraryId)
 const categoryId = ref<CustomCategoryId | null>(props.initialCategoryId ?? null)
 const creatingLibrary = ref(false)
@@ -383,25 +417,126 @@ const onStrokeOpacityKeydown = (event: KeyboardEvent): void => {
 }
 
 const fillChanged = computed(
-  () => !editor.fillColorAtBaseline || !editor.fillOpacityAtBaseline,
+  () =>
+    !editor.fillChannelAtBaseline ||
+    !editor.fillColorAtBaseline ||
+    !editor.fillOpacityAtBaseline,
 )
 const strokeChanged = computed(
   () =>
+    !editor.strokeChannelAtBaseline ||
     !editor.strokeColorAtBaseline ||
     !editor.strokeOpacityAtBaseline ||
     !editor.strokeAtBaseline,
 )
 
 const resetFill = (): void => {
+  editor.resetFillChannel()
   editor.resetFillColor()
   editor.resetFillOpacity()
 }
 
 const resetStroke = (): void => {
+  editor.resetStrokeChannel()
   editor.resetStrokeColor()
   editor.resetStrokeOpacity()
   editor.resetStroke()
 }
+
+/* ---- paint channels ---- */
+const addFillChannel = (): void => {
+  editor.addChannel('fill')
+}
+const addStrokeChannel = (): void => {
+  editor.addChannel('stroke')
+}
+const removeFillChannel = (): void => {
+  editor.removeChannel('fill')
+}
+const removeStrokeChannel = (): void => {
+  editor.removeChannel('stroke')
+}
+const toggleFillVisibility = (): void => {
+  editor.toggleChannelVisible('fill')
+}
+const toggleStrokeVisibility = (): void => {
+  editor.toggleChannelVisible('stroke')
+}
+
+/* ---- path / stroke detail controls ---- */
+const selectedPathElements = computed(() =>
+  selectedIds.value
+    .map((id) => elements.value.find((element) => element.id === id))
+    .filter((element): element is PathElement => element?.kind === 'path'),
+)
+const hasPathSelection = computed(() => selectedPathElements.value.length > 0)
+const selectedPathsClosed = computed(() => {
+  const paths = selectedPathElements.value
+  if (!paths.length) return false
+  return paths.every((path) => path.commands[path.commands.length - 1]?.type === 'Z')
+})
+const closePathLabel = computed(() =>
+  selectedPathsClosed.value ? 'Open path' : 'Close path',
+)
+const canSimplifyPaths = computed(() =>
+  selectedPathElements.value.some((path) => !(path.rawD && !path.commands.length)),
+)
+const simplifySelection = (): void => {
+  const removed = editor.simplifySelectedPaths()
+  if (removed > 0) {
+    toast.showToast(
+      `Simplified paths — removed ${removed} redundant command${removed === 1 ? '' : 's'}.`,
+      'success',
+    )
+  } else {
+    toast.showToast('Paths are already as simple as possible.')
+  }
+}
+const centerSelection = (): void => {
+  if (editor.centerContent()) {
+    toast.showToast('Centered artwork in the 24 × 24 artboard.', 'success')
+  } else if (!elements.value.some((element) => !element.hidden)) {
+    toast.showToast('Nothing to center.')
+  }
+}
+
+const STROKE_CAPS = ['butt', 'round', 'square'] as const
+const STROKE_JOINS = ['miter', 'round', 'bevel'] as const
+
+const dashDraft = ref('')
+const dashEditing = ref(false)
+const syncDashDraft = (): void => {
+  if (dashEditing.value) return
+  dashDraft.value =
+    editor.selectionStrokeDasharray === 'mixed'
+      ? ''
+      : editor.selectionStrokeDasharray
+}
+watch(
+  () => [editor.selectionStrokeDasharray, selectedIds.value.join(',')],
+  syncDashDraft,
+  { immediate: true },
+)
+const onDashInput = (event: Event): void => {
+  dashDraft.value = (event.target as HTMLInputElement).value
+  dashEditing.value = true
+}
+const commitDash = (): void => {
+  if (!canEditStrokeStyle.value) return
+  dashEditing.value = false
+  editor.setSelectionStrokeDasharray(dashDraft.value)
+  syncDashDraft()
+}
+const blurDashTarget = (event: KeyboardEvent): void => {
+  ;(event.target as HTMLInputElement).blur()
+}
+
+const PREVIEW_SIZES = [16, 24, 32] as const
+
+const strokeStyleEnabled = computed(
+  () => hasSelection.value && strokeEnabled.value && strokeVisible.value,
+)
+const canEditStrokeStyle = strokeStyleEnabled
 
 /**
  * Multi-selection size reads from the union box. When the selected objects have
@@ -787,9 +922,14 @@ const nodes = computed(() => elementsToNodes(editor.elements))
 type DirtyBaseline = {
   signature: string
   name: string
+  aliases: string
   libraryId: LibraryId
   categoryId: CustomCategoryId | null
   paint: IconPaint
+  fillEnabled: boolean
+  fillVisible: boolean
+  strokeEnabled: boolean
+  strokeVisible: boolean
   fillColor: string
   strokeColor: string
   fillOpacity: number
@@ -816,9 +956,14 @@ const dirty = computed(() => {
   if (!baseline) return false
   return (
     name.value.trim() !== baseline.name ||
+    aliasesKey.value !== baseline.aliases ||
     libraryId.value !== baseline.libraryId ||
     (categoryId.value ?? null) !== baseline.categoryId ||
     paint.value !== baseline.paint ||
+    fillEnabled.value !== baseline.fillEnabled ||
+    fillVisible.value !== baseline.fillVisible ||
+    strokeEnabled.value !== baseline.strokeEnabled ||
+    strokeVisible.value !== baseline.strokeVisible ||
     fillColor.value !== baseline.fillColor ||
     strokeColor.value !== baseline.strokeColor ||
     Math.abs(fillOpacity.value - baseline.fillOpacity) > 1e-6 ||
@@ -832,9 +977,14 @@ const recaptureBaseline = (): void => {
   dirtyBaseline.value = {
     signature: nodesSignature(),
     name: name.value.trim(),
+    aliases: aliasesKey.value,
     libraryId: libraryId.value,
     categoryId: categoryId.value ?? null,
     paint: paint.value,
+    fillEnabled: fillEnabled.value,
+    fillVisible: fillVisible.value,
+    strokeEnabled: strokeEnabled.value,
+    strokeVisible: strokeVisible.value,
     fillColor: fillColor.value,
     strokeColor: strokeColor.value,
     fillOpacity: fillOpacity.value,
@@ -940,7 +1090,12 @@ const save = () => {
     libraryId: libraryId.value,
     categoryId: categoryId.value,
     nodes: nodes.value,
+    aliases: parsedAliases.value,
     paint: editor.paint,
+    fillEnabled: editor.fillEnabled,
+    fillVisible: editor.fillVisible,
+    strokeEnabled: editor.strokeEnabled,
+    strokeVisible: editor.strokeVisible,
     fillColor: editor.fillColor,
     strokeColor: editor.strokeColor,
     fillOpacity: editor.fillOpacity,
@@ -952,6 +1107,12 @@ const save = () => {
 const cancel = () => emit('cancel')
 
 const onKeydown = (event: KeyboardEvent) => {
+  if (exportOpen.value) return
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+    event.preventDefault()
+    save()
+    return
+  }
   const target = event.target instanceof Element ? event.target : null
   if (target?.matches('input, textarea, select, [contenteditable="true"]')) {
     return
@@ -959,6 +1120,24 @@ const onKeydown = (event: KeyboardEvent) => {
   if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
     event.preventDefault()
     save()
+    return
+  }
+  if (event.key === 'Escape') {
+    if (exportOpen.value) return
+    if (editingVector.value) {
+      event.preventDefault()
+      editor.exitVectorEdit()
+      return
+    }
+    if (selectedIds.value.length) {
+      event.preventDefault()
+      editor.select(null)
+      return
+    }
+    if (editor.tool !== 'select') {
+      event.preventDefault()
+      editor.setTool('select')
+    }
   }
 }
 
@@ -987,7 +1166,22 @@ onMounted(() => {
     ? (props.initialCategoryId ?? null)
     : null
 
-  editor.load(nodesToElements(props.initialNodes), props.paint)
+  const migrated = resolveIconWithChannels(
+    {
+      paint: props.paint,
+      fillEnabled: props.initialFillEnabled,
+      fillVisible: props.initialFillVisible,
+      strokeEnabled: props.initialStrokeEnabled,
+      strokeVisible: props.initialStrokeVisible,
+    },
+    props.initialNodes,
+  )
+  editor.load(nodesToElements(migrated.nodes), props.paint, {
+    fillEnabled: migrated.channels.fillEnabled,
+    fillVisible: migrated.channels.fillVisible,
+    strokeEnabled: migrated.channels.strokeEnabled,
+    strokeVisible: migrated.channels.strokeVisible,
+  })
   editor.fillColor = props.initialFillColor ?? settings.color
   editor.strokeColor = props.initialStrokeColor ?? settings.color
   editor.fillOpacity = props.initialFillOpacity ?? 1
@@ -1154,6 +1348,16 @@ onBeforeUnmount(() => {
             >
               <UiIcon name="FlipVertical" :size="16" :stroke-width="2" />
             </button>
+            <button
+              type="button"
+              class="icon-button"
+              :disabled="!elements.length"
+              title="Center artwork in the 24 × 24 artboard"
+              aria-label="Center artwork in the artboard"
+              @click="centerSelection"
+            >
+              <UiIcon name="Crosshair" :size="16" :stroke-width="2" />
+            </button>
           </div>
         </div>
 
@@ -1245,6 +1449,26 @@ onBeforeUnmount(() => {
             >
               <UiIcon name="Trash" :size="14" :stroke-width="2" />
               <span>Delete point</span>
+            </button>
+            <button
+              type="button"
+              class="point-action"
+              :disabled="!hasPathSelection"
+              title="Close or open the selected path"
+              @click="editor.toggleSelectedPathClosed()"
+            >
+              <UiIcon name="Circle" :size="14" :stroke-width="2" />
+              <span>{{ closePathLabel }}</span>
+            </button>
+            <button
+              type="button"
+              class="point-action"
+              :disabled="!canSimplifyPaths"
+              title="Remove redundant points and smooth the path"
+              @click="simplifySelection"
+            >
+              <UiIcon name="Minimize2" :size="14" :stroke-width="2" />
+              <span>Simplify</span>
             </button>
           </div>
         </div>
@@ -1474,18 +1698,66 @@ onBeforeUnmount(() => {
         <div class="panel-section">
           <div class="field-head">
             <span class="section-title">Fill</span>
+            <div class="channel-actions">
+              <button
+                type="button"
+                class="channel-action"
+                :class="{ 'is-off': !fillVisible }"
+                :title="fillVisible ? 'Hide fill' : 'Show fill'"
+                :aria-label="fillVisible ? 'Hide fill' : 'Show fill'"
+                :aria-pressed="fillVisible"
+                @click="toggleFillVisibility"
+              >
+                <UiIcon
+                  :name="fillVisible ? 'Eye' : 'EyeOff'"
+                  :size="14"
+                  :stroke-width="2"
+                />
+              </button>
+              <button
+                type="button"
+                class="channel-action"
+                :class="{ 'is-off': !fillEnabled }"
+                :title="fillEnabled ? 'Delete fill' : 'Add fill'"
+                :aria-label="fillEnabled ? 'Delete fill' : 'Add fill'"
+                @click="fillEnabled ? removeFillChannel() : addFillChannel()"
+              >
+                <UiIcon
+                  :name="fillEnabled ? 'Trash2' : 'Plus'"
+                  :size="14"
+                  :stroke-width="2"
+                />
+              </button>
+              <button
+                type="button"
+                class="field-reset"
+                title="Reset fill to the icon's original value"
+                v-if="fillChanged"
+                @click="resetFill"
+              >
+                Reset
+              </button>
+            </div>
+          </div>
+
+          <div v-if="!fillEnabled" class="channel-empty">
             <button
               type="button"
-              class="field-reset"
-              title="Reset fill to the icon's original value"
-              v-if="fillChanged"
-              @click="resetFill"
+              class="channel-add"
+              title="Add a fill channel"
+              @click="addFillChannel"
             >
-              Reset
+              <UiIcon name="Plus" :size="14" :stroke-width="2" />
+              <span>Add fill</span>
             </button>
           </div>
 
-          <div ref="fillField" class="input-box paint-combo">
+          <div
+            v-if="fillEnabled"
+            ref="fillField"
+            class="input-box paint-combo"
+            :class="{ 'is-hidden-channel': !fillVisible }"
+          >
             <div class="field-leading">
               <button
                 type="button"
@@ -1540,23 +1812,97 @@ onBeforeUnmount(() => {
             @update:model-value="applyFillPickerColor"
             @close="closeFillPicker"
           />
+
+          <div v-if="hasPathSelection" class="detail-row">
+            <span class="detail-label">Fill rule</span>
+            <div class="segmented" role="group" aria-label="Fill rule">
+              <button
+                type="button"
+                class="segment"
+                :class="{ 'is-active': editor.selectionFillRule === 'nonzero' }"
+                :aria-pressed="editor.selectionFillRule === 'nonzero'"
+                title="Non-zero fill rule"
+                @click="editor.setSelectionFillRule('nonzero')"
+              >
+                Nonzero
+              </button>
+              <button
+                type="button"
+                class="segment"
+                :class="{ 'is-active': editor.selectionFillRule === 'evenodd' }"
+                :aria-pressed="editor.selectionFillRule === 'evenodd'"
+                title="Even-odd fill rule"
+                @click="editor.setSelectionFillRule('evenodd')"
+              >
+                Evenodd
+              </button>
+            </div>
+          </div>
         </div>
 
         <div class="panel-section">
           <div class="field-head">
             <span class="section-title">Stroke</span>
+            <div class="channel-actions">
+              <button
+                type="button"
+                class="channel-action"
+                :class="{ 'is-off': !strokeVisible }"
+                :title="strokeVisible ? 'Hide stroke' : 'Show stroke'"
+                :aria-label="strokeVisible ? 'Hide stroke' : 'Show stroke'"
+                :aria-pressed="strokeVisible"
+                @click="toggleStrokeVisibility"
+              >
+                <UiIcon
+                  :name="strokeVisible ? 'Eye' : 'EyeOff'"
+                  :size="14"
+                  :stroke-width="2"
+                />
+              </button>
+              <button
+                type="button"
+                class="channel-action"
+                :class="{ 'is-off': !strokeEnabled }"
+                :title="strokeEnabled ? 'Delete stroke' : 'Add stroke'"
+                :aria-label="strokeEnabled ? 'Delete stroke' : 'Add stroke'"
+                @click="strokeEnabled ? removeStrokeChannel() : addStrokeChannel()"
+              >
+                <UiIcon
+                  :name="strokeEnabled ? 'Trash2' : 'Plus'"
+                  :size="14"
+                  :stroke-width="2"
+                />
+              </button>
+              <button
+                type="button"
+                class="field-reset"
+                title="Reset stroke to the icon's original value"
+                v-if="strokeChanged"
+                @click="resetStroke"
+              >
+                Reset
+              </button>
+            </div>
+          </div>
+
+          <div v-if="!strokeEnabled" class="channel-empty">
             <button
               type="button"
-              class="field-reset"
-              title="Reset stroke to the icon's original value"
-              v-if="strokeChanged"
-              @click="resetStroke"
+              class="channel-add"
+              title="Add a stroke channel"
+              @click="addStrokeChannel"
             >
-              Reset
+              <UiIcon name="Plus" :size="14" :stroke-width="2" />
+              <span>Add stroke</span>
             </button>
           </div>
 
-          <div ref="strokeFieldEl" class="input-box paint-combo">
+          <div
+            v-if="strokeEnabled"
+            ref="strokeFieldEl"
+            class="input-box paint-combo"
+            :class="{ 'is-hidden-channel': !strokeVisible }"
+          >
             <div class="field-leading">
               <button
                 type="button"
@@ -1611,6 +1957,7 @@ onBeforeUnmount(() => {
             @close="closeStrokePicker"
           />
 
+          <template v-if="strokeEnabled">
           <label class="input-box" :class="{ 'is-disabled': !canEditStroke }">
             <div class="field-leading">
               <svg
@@ -1641,6 +1988,73 @@ onBeforeUnmount(() => {
               @keydown="onStrokeKeydown"
             />
           </label>
+
+          <div class="stroke-details">
+            <div class="detail-row">
+              <span class="detail-label">Cap</span>
+              <div class="segmented" role="group" aria-label="Stroke cap">
+                <button
+                  v-for="cap in STROKE_CAPS"
+                  :key="cap"
+                  type="button"
+                  class="segment"
+                  :class="{
+                    'is-active': editor.selectionStrokeCap === cap,
+                    'is-mixed': editor.selectionStrokeCap === 'mixed',
+                  }"
+                  :disabled="!canEditStrokeStyle"
+                  :aria-pressed="editor.selectionStrokeCap === cap"
+                  :title="`Stroke cap: ${cap}`"
+                  @click="editor.setSelectionStrokeLinecap(cap)"
+                >
+                  {{ cap === 'butt' ? 'Flat' : cap === 'round' ? 'Round' : 'Square' }}
+                </button>
+              </div>
+            </div>
+            <div class="detail-row">
+              <span class="detail-label">Join</span>
+              <div class="segmented" role="group" aria-label="Stroke join">
+                <button
+                  v-for="join in STROKE_JOINS"
+                  :key="join"
+                  type="button"
+                  class="segment"
+                  :class="{ 'is-active': editor.selectionStrokeJoin === join }"
+                  :disabled="!canEditStrokeStyle"
+                  :aria-pressed="editor.selectionStrokeJoin === join"
+                  :title="`Stroke join: ${join}`"
+                  @click="editor.setSelectionStrokeLinejoin(join)"
+                >
+                  {{ join === 'miter' ? 'Miter' : join === 'round' ? 'Round' : 'Bevel' }}
+                </button>
+              </div>
+            </div>
+            <div class="detail-row">
+              <span class="detail-label">Dash</span>
+              <label
+                class="input-box dash-field"
+                :class="{ 'is-disabled': !canEditStrokeStyle }"
+              >
+                <input
+                  class="field-number"
+                  type="text"
+                  inputmode="decimal" autocomplete="off"
+                  :disabled="!canEditStrokeStyle"
+                  :value="dashDraft"
+                  :placeholder="
+                    editor.selectionStrokeDasharray === 'mixed' ? '—' : 'e.g. 4 2'
+                  "
+                  title="Dash pattern (space or comma separated)"
+                  aria-label="Dash pattern"
+                  @input="onDashInput"
+                  @focus="dashEditing = true"
+                  @blur="commitDash"
+                  @keydown.enter.prevent="blurDashTarget"
+                />
+              </label>
+            </div>
+          </div>
+          </template>
         </div>
 
         <ElementList v-if="!editingVector" />
@@ -1654,7 +2068,32 @@ onBeforeUnmount(() => {
           <div class="canvas-slot">
             <EditCanvas @request-close="cancel" />
           </div>
-          <EditToolbar :show-props="false" />
+          <EditToolbar />
+          <div class="size-preview" aria-label="Size preview">
+            <span class="size-preview__label">Preview</span>
+            <div
+              v-for="size in PREVIEW_SIZES"
+              :key="size"
+              class="size-preview__item"
+              :title="`${size} × ${size}`"
+            >
+              <IconGlyph
+                :nodes="nodes"
+                :size="size"
+                :paint="editor.paint"
+                :stroke-width="editor.strokeWidth"
+                :fill-color="editor.fillColor"
+                :stroke-color="editor.strokeColor"
+                :fill-opacity="editor.fillOpacity"
+                :stroke-opacity="editor.strokeOpacity"
+                :fill-enabled="editor.fillEnabled"
+                :fill-visible="editor.fillVisible"
+                :stroke-enabled="editor.strokeEnabled"
+                :stroke-visible="editor.strokeVisible"
+              />
+              <span class="size-preview__px">{{ size }}</span>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -1684,6 +2123,19 @@ onBeforeUnmount(() => {
                 placeholder="icon-name"
               />
               <p v-if="nameError" class="field-error">{{ nameError }}</p>
+            </label>
+
+            <label class="field">
+              <span class="field-label">Aliases</span>
+              <input
+                v-model="aliasesText"
+                type="text"
+                class="field-input"
+                spellcheck="false"
+                autocomplete="off"
+                placeholder="Comma-separated, e.g. trash, bin"
+              />
+              <p class="field-hint">Search also matches these names.</p>
             </label>
 
             <div class="field">
@@ -1780,9 +2232,6 @@ onBeforeUnmount(() => {
       :open="exportOpen"
       :name="name.trim() || props.initialName"
       :svg="editor.svgCode"
-      :nodes="nodes"
-      :paint="paint"
-      :stroke-width="strokeWidth"
       @close="exportOpen = false"
     />
   </section>
@@ -2603,5 +3052,193 @@ onBeforeUnmount(() => {
 
 .paint-combo .field-trailing {
   margin-left: -6px;
+}
+
+/* Paint channel controls: eye (visibility), trash/plus (delete/add). */
+.channel-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.channel-action {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    color 120ms ease,
+    background-color 120ms ease;
+}
+
+.channel-action:hover {
+  background: var(--hover-fill);
+  color: var(--ink);
+}
+
+.channel-action.is-off {
+  opacity: 0.45;
+}
+
+.channel-action.is-off:hover {
+  opacity: 1;
+}
+
+.channel-empty {
+  display: flex;
+}
+
+.channel-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-body);
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.channel-add:hover {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.is-hidden-channel {
+  opacity: 0.55;
+}
+
+/* Fill rule and stroke detail rows share one compact label + control layout. */
+.detail-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.detail-label {
+  flex: 0 0 48px;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-small);
+  line-height: 16px;
+}
+
+.stroke-details {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.segmented {
+  display: inline-flex;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  height: 36px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper-card);
+}
+
+.segment {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 30px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  line-height: 30px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.segment:hover:not(:disabled) {
+  color: var(--ink);
+}
+
+.segment.is-active {
+  background: var(--hover-fill);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.segment:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.segment.is-mixed:not(.is-active) {
+  color: var(--muted);
+}
+
+.dash-field {
+  flex: 1;
+  min-width: 0;
+}
+
+.field-hint {
+  margin: 0;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  line-height: 14px;
+}
+
+/* Real-size preview strip under the toolbar: 16 / 24 / 32 px. */
+.size-preview {
+  display: flex;
+  flex: 0 0 auto;
+  align-self: center;
+  align-items: flex-end;
+  gap: 24px;
+  padding: 10px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper-card);
+}
+
+.size-preview__label {
+  align-self: center;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-small);
+  line-height: 16px;
+}
+
+.size-preview__item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 32px;
+}
+
+.size-preview__px {
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 10px;
+  line-height: 12px;
 }
 </style>

@@ -31,6 +31,8 @@ export interface ElementStyle {
   strokeOpacity?: number
   /** 0–1, applied to the fill paint only. */
   fillOpacity?: number
+  /** SVG stroke-dasharray, e.g. "4 2"; empty/absent = solid. */
+  strokeDasharray?: string
 }
 
 export interface PathElement {

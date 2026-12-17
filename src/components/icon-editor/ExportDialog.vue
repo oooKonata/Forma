@@ -1,7 +1,5 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import type { IconNode } from 'lucide'
-import type { IconPaint } from '@/types/icon'
 import { useToast } from '@/composables/useToast'
 import { writeClipboard } from '@/utils/clipboard'
 import { downloadSvg } from '@/utils/download'
@@ -16,10 +14,8 @@ type Format = 'svg' | 'vue' | 'react'
 const props = defineProps<{
   open: boolean
   name: string
+  /** Canonical SVG markup; every export format is derived from it. */
   svg: string
-  nodes: IconNode
-  paint: IconPaint
-  strokeWidth: number
 }>()
 
 const emit = defineEmits<{ close: [] }>()
@@ -42,12 +38,7 @@ const baseName = computed(
 
 const code = computed(() => {
   if (format.value === 'svg') return props.svg
-  const input = {
-    name: props.name,
-    nodes: props.nodes,
-    paint: props.paint,
-    strokeWidth: props.strokeWidth,
-  }
+  const input = { name: props.name, svg: props.svg }
   return format.value === 'vue'
     ? buildVueComponent(input)
     : buildReactComponent(input)

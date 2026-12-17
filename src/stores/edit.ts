@@ -34,7 +34,14 @@ import {
 import { ellipseCommands } from '@/utils/icon-nodes'
 import { flipElement, rotateElement } from '@/utils/icon-transform'
 import { createElementId, elementsToSvg } from '@/utils/svg-document'
-import type { IconPaint } from '@/types/icon'
+import type { IconChannel, IconPaint } from '@/types/icon'
+import {
+  channelFlags,
+  resolveIconChannels,
+  type IconChannelFlags,
+} from '@/utils/icon-channels'
+import { normalizeDasharray } from '@/utils/element-style'
+import { simplifyPathCommands } from '@/utils/path-cleanup'
 
 const CANVAS = 24
 const HISTORY_LIMIT = 60
@@ -86,6 +93,13 @@ export const useEditStore = defineStore('edit', () => {
   const fillOpacity = ref(1)
   const strokeOpacity = ref(1)
   const paint = ref<IconPaint>('stroke')
+  /** Channel state: enabled = the channel exists, visible = eye toggle. */
+  const fillEnabled = ref(false)
+  const fillVisible = ref(true)
+  const strokeEnabled = ref(true)
+  const strokeVisible = ref(true)
+  const fillActive = computed(() => fillEnabled.value && fillVisible.value)
+  const strokeActive = computed(() => strokeEnabled.value && strokeVisible.value)
   /** Corner radii the next rectangle is born with; each corner is editable. */
   const defaultRadii = ref<RectRadii>(uniformRadii(DEFAULT_RADIUS))
   /** Whether the radius panel shows the four corners separately. */
@@ -106,6 +120,10 @@ export const useEditStore = defineStore('edit', () => {
 
   /** Values the icon opened with; the inspector's Reset links restore them. */
   type BaselineSnapshot = {
+    fillEnabled: boolean
+    fillVisible: boolean
+    strokeEnabled: boolean
+    strokeVisible: boolean
     fillColor: string
     strokeColor: string
     fillOpacity: number
@@ -117,6 +135,10 @@ export const useEditStore = defineStore('edit', () => {
 
   const captureBaseline = (): void => {
     baseline.value = {
+      fillEnabled: fillEnabled.value,
+      fillVisible: fillVisible.value,
+      strokeEnabled: strokeEnabled.value,
+      strokeVisible: strokeVisible.value,
       fillColor: fillColor.value,
       strokeColor: strokeColor.value,
       fillOpacity: fillOpacity.value,
@@ -257,9 +279,15 @@ export const useEditStore = defineStore('edit', () => {
   const load = (
     next: EditorElement[],
     nextPaint: IconPaint = 'stroke',
+    nextChannels?: IconChannelFlags,
   ): void => {
     elements.value = clone(next)
     paint.value = nextPaint
+    const resolved = resolveIconChannels({ ...nextChannels, paint: nextPaint })
+    fillEnabled.value = resolved.fillEnabled
+    fillVisible.value = resolved.fillVisible
+    strokeEnabled.value = resolved.strokeEnabled
+    strokeVisible.value = resolved.strokeVisible
     selectedId.value = null
     selectedIds.value = []
     selectedAnchorId.value = null
@@ -280,6 +308,261 @@ export const useEditStore = defineStore('edit', () => {
   /** Blank document: Edit always opens empty. */
   const reset = (): void => {
     load([])
+  }
+
+  const setChannelEnabled = (channel: IconChannel, enabled: boolean): void => {
+    if (channel === 'fill') fillEnabled.value = enabled
+    else strokeEnabled.value = enabled
+  }
+
+  const setChannelVisible = (channel: IconChannel, visible: boolean): void => {
+    if (channel === 'fill') fillVisible.value = visible
+    else strokeVisible.value = visible
+  }
+
+  /** "Adding" a channel enables it and makes it visible again. */
+  const addChannel = (channel: IconChannel): void => {
+    setChannelEnabled(channel, true)
+    setChannelVisible(channel, true)
+  }
+
+  /** Deleting a channel disables it; values and visibility stay for re-adding. */
+  const removeChannel = (channel: IconChannel): void => {
+    setChannelEnabled(channel, false)
+  }
+
+  const toggleChannelVisible = (channel: IconChannel): void => {
+    setChannelVisible(
+      channel,
+      channel === 'fill' ? !fillVisible.value : !strokeVisible.value,
+    )
+  }
+
+  const fillChannelAtBaseline = computed<boolean>(() => {
+    const base = baseline.value
+    if (!base) return true
+    return (
+      fillEnabled.value === base.fillEnabled &&
+      fillVisible.value === base.fillVisible
+    )
+  })
+
+  const strokeChannelAtBaseline = computed<boolean>(() => {
+    const base = baseline.value
+    if (!base) return true
+    return (
+      strokeEnabled.value === base.strokeEnabled &&
+      strokeVisible.value === base.strokeVisible
+    )
+  })
+
+  const resetFillChannel = (): void => {
+    const base = baseline.value
+    if (!base) return
+    fillEnabled.value = base.fillEnabled
+    fillVisible.value = base.fillVisible
+  }
+
+  const resetStrokeChannel = (): void => {
+    const base = baseline.value
+    if (!base) return
+    strokeEnabled.value = base.strokeEnabled
+    strokeVisible.value = base.strokeVisible
+  }
+
+  /** Applies a style patch to every selected element in one undo step. */
+  const patchSelectedStyle = (
+    patch: (style: NonNullable<EditorElement['style']>) => boolean,
+    changed: (element: EditorElement) => boolean,
+  ): void => {
+    const targets = selectedElements.value.filter(changed)
+    if (!targets.length) return
+    snapshot()
+    for (const element of targets) {
+      const next = clone(element)
+      const style = { ...(next.style ?? {}) }
+      if (!patch(style)) continue
+      const nextStyle = Object.keys(style).length ? style : undefined
+      next.style = nextStyle
+      updateElement(next.id, next, false)
+    }
+  }
+
+  const selectedPaths = computed(() =>
+    selectedElements.value.filter(
+      (element): element is PathElement => element.kind === 'path',
+    ),
+  )
+
+  const selectionFillRule = computed<'nonzero' | 'evenodd' | 'mixed'>(() => {
+    const paths = selectedPaths.value
+    if (!paths.length) return 'nonzero'
+    const first = paths[0]?.fillRule ?? 'nonzero'
+    return paths.every((path) => (path.fillRule ?? 'nonzero') === first)
+      ? first
+      : 'mixed'
+  })
+
+  const setSelectionFillRule = (rule: 'nonzero' | 'evenodd'): void => {
+    const paths = selectedPaths.value.filter(
+      (path) => (path.fillRule ?? 'nonzero') !== rule,
+    )
+    if (!paths.length) return
+    snapshot()
+    for (const path of paths) {
+      const next = clone(path)
+      if (rule === 'evenodd') next.fillRule = 'evenodd'
+      else delete next.fillRule
+      updateElement(next.id, next, false)
+    }
+  }
+
+  const selectedCaps = computed<string[]>(() =>
+    selectedElements.value.map((element) => element.style?.strokeLinecap ?? 'round'),
+  )
+  const selectedJoins = computed<string[]>(() =>
+    selectedElements.value.map((element) => element.style?.strokeLinejoin ?? 'round'),
+  )
+  const selectedDashes = computed<string[]>(() =>
+    selectedElements.value.map((element) => element.style?.strokeDasharray ?? ''),
+  )
+  const commonValue = (values: string[]): string | 'mixed' => {
+    if (!values.length) return 'mixed'
+    return values.every((value) => value === values[0]) ? values[0]! : 'mixed'
+  }
+  const selectionStrokeCap = computed(() => commonValue(selectedCaps.value))
+  const selectionStrokeJoin = computed(() => commonValue(selectedJoins.value))
+  const selectionStrokeDasharray = computed(() => commonValue(selectedDashes.value))
+
+  const setSelectionStrokeLinecap = (cap: NonNullable<NonNullable<EditorElement['style']>['strokeLinecap']>): void => {
+    patchSelectedStyle(
+      (style) => {
+        if (cap === 'round') {
+          if (style.strokeLinecap === undefined) return false
+          delete style.strokeLinecap
+          return true
+        }
+        if (style.strokeLinecap === cap) return false
+        style.strokeLinecap = cap
+        return true
+      },
+      (element) => (element.style?.strokeLinecap ?? 'round') !== cap,
+    )
+  }
+
+  const setSelectionStrokeLinejoin = (join: NonNullable<NonNullable<EditorElement['style']>['strokeLinejoin']>): void => {
+    patchSelectedStyle(
+      (style) => {
+        if (join === 'round') {
+          if (style.strokeLinejoin === undefined) return false
+          delete style.strokeLinejoin
+          return true
+        }
+        if (style.strokeLinejoin === join) return false
+        style.strokeLinejoin = join
+        return true
+      },
+      (element) => (element.style?.strokeLinejoin ?? 'round') !== join,
+    )
+  }
+
+  const setSelectionStrokeDasharray = (value: string): void => {
+    const normalized = normalizeDasharray(value)
+    patchSelectedStyle(
+      (style) => {
+        if (!normalized) {
+          if (style.strokeDasharray === undefined) return false
+          delete style.strokeDasharray
+          return true
+        }
+        if (style.strokeDasharray === normalized) return false
+        style.strokeDasharray = normalized
+        return true
+      },
+      (element) => (element.style?.strokeDasharray ?? '') !== normalized,
+    )
+  }
+
+  /** Closes an open path or opens a closed one; returns false when nothing changed. */
+  const togglePathClosed = (element: PathElement): boolean => {
+    if (element.rawD && !element.commands.length) return false
+    const commands = element.commands.map((command) => ({
+      type: command.type,
+      params: [...command.params],
+    })) as PathCommand[]
+    const last = commands[commands.length - 1]
+    if (last?.type === 'Z') commands.pop()
+    else if (commands.length) commands.push({ type: 'Z', params: [] })
+    else return false
+    const next = clone(element)
+    next.commands = commands
+    delete next.cornerRadii
+    updateElement(next.id, next)
+    return true
+  }
+
+  const toggleSelectedPathClosed = (): void => {
+    const paths = selectedPaths.value.filter((path) => {
+      const last = path.commands[path.commands.length - 1]
+      return !(path.rawD && !path.commands.length) && last?.type !== 'Z'
+    })
+    const closed = selectedPaths.value.filter((path) => {
+      const last = path.commands[path.commands.length - 1]
+      return !(path.rawD && !path.commands.length) && last?.type === 'Z'
+    })
+    const targets = closed.length >= paths.length ? closed : paths
+    if (!targets.length) return
+    snapshot()
+    for (const path of targets) togglePathClosed(path)
+  }
+
+  /** Simplifies selected paths; returns how many redundant commands were dropped. */
+  const simplifySelectedPaths = (): number => {
+    const targets = selectedPaths.value.filter(
+      (path) => !(path.rawD && !path.commands.length),
+    )
+    const nexts: { element: PathElement; next: PathElement; removed: number }[] = []
+    let total = 0
+    for (const path of targets) {
+      const result = simplifyPathCommands(path.commands)
+      if (result.removed <= 0) continue
+      const next = clone(path)
+      next.commands = result.commands
+      delete next.cornerRadii
+      nexts.push({ element: path, next, removed: result.removed })
+      total += result.removed
+    }
+    if (!nexts.length) return 0
+    snapshot()
+    for (const entry of nexts) updateElement(entry.next.id, entry.next)
+    return total
+  }
+
+  /** Centers all visible artwork inside the 24 × 24 artboard. */
+  const centerContent = (): boolean => {
+    const visible = elements.value.filter((element) => !element.hidden)
+    const boxes = visible.map((element) => ({ element, box: boundsOf(element) }))
+      .filter((entry): entry is { element: EditorElement; box: { x: number; y: number; width: number; height: number } } => Boolean(entry.box))
+    if (!boxes.length) return false
+    let minX = Infinity
+    let minY = Infinity
+    let maxX = -Infinity
+    let maxY = -Infinity
+    for (const { box } of boxes) {
+      minX = Math.min(minX, box.x)
+      minY = Math.min(minY, box.y)
+      maxX = Math.max(maxX, box.x + box.width)
+      maxY = Math.max(maxY, box.y + box.height)
+    }
+    const dx = roundThousand(CANVAS / 2 - (minX + maxX) / 2)
+    const dy = roundThousand(CANVAS / 2 - (minY + maxY) / 2)
+    if (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6) return false
+    snapshot()
+    if (vectorEditId.value) closeVectorEdit(false)
+    for (const { element } of boxes) {
+      updateElement(element.id, translateElement(element, dx, dy))
+    }
+    return true
   }
 
   const updateElement = (
@@ -333,7 +616,7 @@ export const useEditStore = defineStore('edit', () => {
       selectedIds.value.includes(entry.id),
     )
     if (!targets.length) return
-    let changed = false
+    const pending: { element: EditorElement; next: EditorElement }[] = []
     for (const element of targets) {
       const next = clone(element)
       const style = { ...(next.style ?? {}) }
@@ -342,11 +625,14 @@ export const useEditStore = defineStore('edit', () => {
       const nextStyle = Object.keys(style).length ? style : undefined
       const same = (nextStyle?.opacity ?? 1) === (element.style?.opacity ?? 1)
       if (same) continue
-      changed = true
       next.style = nextStyle
+      pending.push({ element, next })
+    }
+    if (!pending.length) return
+    snapshot()
+    for (const { element, next } of pending) {
       updateElement(element.id, next, false)
     }
-    if (changed) snapshot()
   }
 
   /**
@@ -1627,6 +1913,8 @@ interface ElementBox {
       strokeWidth.value,
       {
         paint: paint.value,
+        fillActive: fillActive.value,
+        strokeActive: strokeActive.value,
         fillColor: fillColor.value,
         strokeColor: strokeColor.value,
         fillOpacity: fillOpacity.value,
@@ -2264,6 +2552,34 @@ interface ElementBox {
     fillOpacity,
     strokeOpacity,
     paint,
+    fillEnabled,
+    fillVisible,
+    strokeEnabled,
+    strokeVisible,
+    fillActive,
+    strokeActive,
+    setChannelEnabled,
+    setChannelVisible,
+    addChannel,
+    removeChannel,
+    toggleChannelVisible,
+    fillChannelAtBaseline,
+    strokeChannelAtBaseline,
+    resetFillChannel,
+    resetStrokeChannel,
+    channelFlags,
+    selectedPaths,
+    selectionFillRule,
+    setSelectionFillRule,
+    selectionStrokeCap,
+    selectionStrokeJoin,
+    selectionStrokeDasharray,
+    setSelectionStrokeLinecap,
+    setSelectionStrokeLinejoin,
+    setSelectionStrokeDasharray,
+    toggleSelectedPathClosed,
+    simplifySelectedPaths,
+    centerContent,
     defaultRadii,
     cornerFieldsVisible,
     sizeLinked,

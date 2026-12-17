@@ -3,7 +3,9 @@ import { useSettingsStore } from '@/stores/settings'
 import type { LibraryIcon } from '@/types/icon'
 import { writeClipboard } from '@/utils/clipboard'
 import { downloadSvg } from '@/utils/download'
+import { resolveIconChannels } from '@/utils/icon-channels'
 import { makeSvg } from '@/utils/svg'
+import { normalizeSvgMarkup } from '@/utils/svg-normalize'
 
 export const useIconActions = (
   icon: Readonly<Ref<LibraryIcon | null>>,
@@ -16,9 +18,12 @@ export const useIconActions = (
     const current = icon.value
     if (!current) return null
 
+    const channels = resolveIconChannels(
+      current.custom ?? { paint: 'stroke' },
+    )
     return {
       name: current.name,
-      svg: makeSvg(
+      svg: normalizeSvgMarkup(makeSvg(
         current.nodes,
         {
           color: current.custom?.strokeColor ?? settings.color,
@@ -26,11 +31,13 @@ export const useIconActions = (
           strokeColor: current.custom?.strokeColor ?? current.custom?.fillColor ?? settings.color,
           fillOpacity: current.custom?.fillOpacity ?? 1,
           strokeOpacity: current.custom?.strokeOpacity ?? 1,
+          fillActive: channels.fillActive,
+          strokeActive: channels.strokeActive,
           size: settings.size,
           strokeWidth: current.custom?.strokeWidth ?? settings.strokeWidth,
         },
         current.custom?.paint ?? 'stroke',
-      ),
+      )),
     }
   }
 

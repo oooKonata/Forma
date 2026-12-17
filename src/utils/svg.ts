@@ -11,6 +11,9 @@ type SvgOptions = {
   strokeColor?: string
   fillOpacity?: number
   strokeOpacity?: number
+  /** Effective channel state; absent derives from paint (legacy callers). */
+  fillActive?: boolean
+  strokeActive?: boolean
 }
 
 const escapeAttribute = (value: string | number | undefined) =>
@@ -29,21 +32,27 @@ export const makeSvg = (
   const strokeColor = options.strokeColor ?? options.color
   const fillOpacity = options.fillOpacity ?? 1
   const strokeOpacity = options.strokeOpacity ?? 1
+  const fillActive = options.fillActive ?? paint === 'fill'
+  const strokeActive = options.strokeActive ?? paint !== 'fill'
   const children = nodes
     .map(([tag, attrs]) => {
       const attributes = Object.entries(attrs)
         .filter(([, value]) => value !== undefined)
         .map(([key, value]) => {
+          const inactive =
+            (key === 'fill' && !fillActive) || (key === 'stroke' && !strokeActive)
           const resolved =
             typeof value === 'string'
-              ? substituteCurrentColor(
-                  value,
-                  key === 'fill'
-                    ? fillColor
-                    : key === 'stroke'
-                      ? strokeColor
-                      : options.color,
-                )
+              ? inactive
+                ? 'none'
+                : substituteCurrentColor(
+                    value,
+                    key === 'fill'
+                      ? fillColor
+                      : key === 'stroke'
+                        ? strokeColor
+                        : options.color,
+                  )
               : value
           return `${key}="${escapeAttribute(resolved)}"`
         })
@@ -60,21 +69,21 @@ export const makeSvg = (
     `width="${options.size}"`,
     `height="${options.size}"`,
     'viewBox="0 0 24 24"',
-    paint === 'fill'
-      ? `fill="${escapeAttribute(fillColor)}"`
-      : 'fill="none"',
-    paint === 'fill'
-      ? 'stroke="none"'
-      : `stroke="${escapeAttribute(strokeColor)}"`,
-    `stroke-width="${options.strokeWidth}"`,
-    ...(fillOpacity !== 1
+    fillActive ? `fill="${escapeAttribute(fillColor)}"` : 'fill="none"',
+    strokeActive ? `stroke="${escapeAttribute(strokeColor)}"` : 'stroke="none"',
+    ...(strokeActive
+      ? [
+          `stroke-width="${options.strokeWidth}"`,
+          ...(strokeOpacity !== 1
+            ? [`stroke-opacity="${escapeAttribute(strokeOpacity)}"`]
+            : []),
+          'stroke-linecap="round"',
+          'stroke-linejoin="round"',
+        ]
+      : []),
+    ...(fillActive && fillOpacity !== 1
       ? [`fill-opacity="${escapeAttribute(fillOpacity)}"`]
       : []),
-    ...(strokeOpacity !== 1
-      ? [`stroke-opacity="${escapeAttribute(strokeOpacity)}"`]
-      : []),
-    'stroke-linecap="round"',
-    'stroke-linejoin="round"',
   ]
 
   return [

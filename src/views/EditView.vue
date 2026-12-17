@@ -78,6 +78,11 @@ const initialStrokeOpacity = computed(
 const initialStrokeWidth = computed(
   () => icon.value?.custom?.strokeWidth ?? strokeWidth.value,
 )
+const initialFillEnabled = computed(() => icon.value?.custom?.fillEnabled)
+const initialFillVisible = computed(() => icon.value?.custom?.fillVisible)
+const initialStrokeEnabled = computed(() => icon.value?.custom?.strokeEnabled)
+const initialStrokeVisible = computed(() => icon.value?.custom?.strokeVisible)
+const initialAliases = computed(() => icon.value?.aliases ?? [])
 
 const ready = ref(false)
 const name = ref('')
@@ -172,7 +177,12 @@ const save = (payload: {
   libraryId: LibraryId
   categoryId: CustomCategoryId | null
   nodes: IconNode
+  aliases: string[]
   paint: IconPaint
+  fillEnabled: boolean
+  fillVisible: boolean
+  strokeEnabled: boolean
+  strokeVisible: boolean
   fillColor: string
   strokeColor: string
   fillOpacity: number
@@ -201,7 +211,12 @@ const save = (payload: {
       categoryId: payload.categoryId,
       libraryId: payload.libraryId,
       nodes: payload.nodes,
+      aliases: payload.aliases,
       paint: payload.paint,
+      fillEnabled: payload.fillEnabled,
+      fillVisible: payload.fillVisible,
+      strokeEnabled: payload.strokeEnabled,
+      strokeVisible: payload.strokeVisible,
       fillColor: payload.fillColor,
       strokeColor: payload.strokeColor,
       fillOpacity: payload.fillOpacity,
@@ -227,7 +242,12 @@ const save = (payload: {
     const result = library.addCustomIcon({
       name: payload.name,
       nodes: payload.nodes,
+      aliases: payload.aliases,
       paint: payload.paint,
+      fillEnabled: payload.fillEnabled,
+      fillVisible: payload.fillVisible,
+      strokeEnabled: payload.strokeEnabled,
+      strokeVisible: payload.strokeVisible,
       fillColor: payload.fillColor,
       strokeColor: payload.strokeColor,
       fillOpacity: payload.fillOpacity,
@@ -293,6 +313,11 @@ onBeforeUnmount(() => {
     :initial-fill-opacity="initialFillOpacity"
     :initial-stroke-opacity="initialStrokeOpacity"
     :initial-stroke-width="initialStrokeWidth"
+    :initial-fill-enabled="initialFillEnabled"
+    :initial-fill-visible="initialFillVisible"
+    :initial-stroke-enabled="initialStrokeEnabled"
+    :initial-stroke-visible="initialStrokeVisible"
+    :initial-aliases="initialAliases"
     :initial-name="name"
     :initial-library-id="libraryId"
     :initial-category-id="categoryId"
