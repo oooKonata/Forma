@@ -92,13 +92,11 @@ export const useEditStore = defineStore('edit', () => {
   const fillOpacity = ref(1)
   const strokeOpacity = ref(1)
   const paint = ref<IconPaint>('stroke')
-  /** Channel state: enabled = the channel exists, visible = eye toggle. */
+  /** Channel state: enabled = the channel exists. */
   const fillEnabled = ref(false)
-  const fillVisible = ref(true)
   const strokeEnabled = ref(true)
-  const strokeVisible = ref(true)
-  const fillActive = computed(() => fillEnabled.value && fillVisible.value)
-  const strokeActive = computed(() => strokeEnabled.value && strokeVisible.value)
+  const fillActive = computed(() => fillEnabled.value)
+  const strokeActive = computed(() => strokeEnabled.value)
   /** Corner radii the next rectangle is born with; each corner is editable. */
   const defaultRadii = ref<RectRadii>(uniformRadii(DEFAULT_RADIUS))
   /** Whether the radius panel shows the four corners separately. */
@@ -243,9 +241,7 @@ export const useEditStore = defineStore('edit', () => {
     paint.value = nextPaint
     const resolved = resolveIconChannels({ ...nextChannels, paint: nextPaint })
     fillEnabled.value = resolved.fillEnabled
-    fillVisible.value = resolved.fillVisible
     strokeEnabled.value = resolved.strokeEnabled
-    strokeVisible.value = resolved.strokeVisible
     selectedId.value = null
     selectedIds.value = []
     selectedAnchorId.value = null
@@ -272,27 +268,9 @@ export const useEditStore = defineStore('edit', () => {
     else strokeEnabled.value = enabled
   }
 
-  const setChannelVisible = (channel: IconChannel, visible: boolean): void => {
-    if (channel === 'fill') fillVisible.value = visible
-    else strokeVisible.value = visible
-  }
-
-  /** "Adding" a channel enables it and makes it visible again. */
+  /** Adding a channel enables it; values stay while disabled for re-adding. */
   const addChannel = (channel: IconChannel): void => {
     setChannelEnabled(channel, true)
-    setChannelVisible(channel, true)
-  }
-
-  /** Deleting a channel disables it; values and visibility stay for re-adding. */
-  const removeChannel = (channel: IconChannel): void => {
-    setChannelEnabled(channel, false)
-  }
-
-  const toggleChannelVisible = (channel: IconChannel): void => {
-    setChannelVisible(
-      channel,
-      channel === 'fill' ? !fillVisible.value : !strokeVisible.value,
-    )
   }
 
   const selectedPaths = computed(() =>
@@ -2146,16 +2124,11 @@ interface ElementBox {
     strokeOpacity,
     paint,
     fillEnabled,
-    fillVisible,
     strokeEnabled,
-    strokeVisible,
     fillActive,
     strokeActive,
     setChannelEnabled,
-    setChannelVisible,
     addChannel,
-    removeChannel,
-    toggleChannelVisible,
     channelFlags,
     selectedPaths,
     toggleSelectedPathClosed,

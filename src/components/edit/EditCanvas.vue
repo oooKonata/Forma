@@ -118,9 +118,7 @@ const {
   fillOpacity,
   strokeOpacity,
   fillEnabled,
-  fillVisible,
   strokeEnabled,
-  strokeVisible,
   paint,
   snap,
   snapStep,
@@ -1859,9 +1857,7 @@ const channels = computed(() =>
   resolveIconChannels({
     paint: paint.value,
     fillEnabled: fillEnabled.value,
-    fillVisible: fillVisible.value,
     strokeEnabled: strokeEnabled.value,
-    strokeVisible: strokeVisible.value,
   }),
 )
 

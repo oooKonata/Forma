@@ -266,9 +266,7 @@ onBeforeUnmount(() => {
         :fill-opacity="selectedFillOpacity"
         :stroke-opacity="selectedStrokeOpacity"
         :fill-enabled="selectedChannels.fillEnabled"
-        :fill-visible="selectedChannels.fillVisible"
         :stroke-enabled="selectedChannels.strokeEnabled"
-        :stroke-visible="selectedChannels.strokeVisible"
       />
     </div>
 

@@ -4,17 +4,13 @@ import type { IconChannel, IconPaint } from '@/types/icon'
 /** Raw channel flags stored on custom icons / passed to the editor. */
 export interface IconChannelFlags {
   fillEnabled?: boolean
-  fillVisible?: boolean
   strokeEnabled?: boolean
-  strokeVisible?: boolean
 }
 
 export interface ResolvedIconChannels {
   fillEnabled: boolean
-  fillVisible: boolean
   strokeEnabled: boolean
-  strokeVisible: boolean
-  /** Effective paint: a channel paints only when enabled and visible. */
+  /** Effective paint: a channel paints only when enabled. */
   fillActive: boolean
   strokeActive: boolean
 }
@@ -26,24 +22,18 @@ export function resolveIconChannels(
   const paint = source?.paint ?? 'stroke'
   const fillEnabled = source?.fillEnabled ?? paint === 'fill'
   const strokeEnabled = source?.strokeEnabled ?? paint !== 'fill'
-  const fillVisible = source?.fillVisible ?? true
-  const strokeVisible = source?.strokeVisible ?? true
   return {
     fillEnabled,
-    fillVisible,
     strokeEnabled,
-    strokeVisible,
-    fillActive: fillEnabled && fillVisible,
-    strokeActive: strokeEnabled && strokeVisible,
+    fillActive: fillEnabled,
+    strokeActive: strokeEnabled,
   }
 }
 
 export function channelFlags(channels: ResolvedIconChannels): Required<IconChannelFlags> {
   return {
     fillEnabled: channels.fillEnabled,
-    fillVisible: channels.fillVisible,
     strokeEnabled: channels.strokeEnabled,
-    strokeVisible: channels.strokeVisible,
   }
 }
 
@@ -74,7 +64,7 @@ export interface ChannelMigrationResult {
  * overrides on top of a stroke base. Turning the fill channel on for those
  * would newly fill every element that had no explicit fill, so elements
  * without an explicit fill get `fill="none"` materialized first. That keeps the
- * old rendering while letting the eye toggle hide the whole channel.
+ * old rendering while letting the new channel govern the whole icon.
  */
 export function resolveIconWithChannels(
   meta: (IconChannelFlags & { paint?: IconPaint }) | null | undefined,
@@ -82,9 +72,7 @@ export function resolveIconWithChannels(
 ): ChannelMigrationResult {
   const explicit =
     meta?.fillEnabled !== undefined ||
-    meta?.fillVisible !== undefined ||
-    meta?.strokeEnabled !== undefined ||
-    meta?.strokeVisible !== undefined
+    meta?.strokeEnabled !== undefined
   const channels = resolveIconChannels(meta)
   if (explicit) return { channels, nodes, migrated: false }
 
@@ -113,8 +101,6 @@ export function resolveIconWithChannels(
   const resolved = resolveIconChannels({
     fillEnabled,
     strokeEnabled,
-    fillVisible: true,
-    strokeVisible: true,
   })
   return { channels: resolved, nodes: next, migrated: nodesChanged }
 }

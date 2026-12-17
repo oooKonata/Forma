@@ -19,9 +19,7 @@ const props = withDefaults(
     strokeOpacity?: number
     /** Paint channels; absent flags derive from paint for legacy icons. */
     fillEnabled?: boolean
-    fillVisible?: boolean
     strokeEnabled?: boolean
-    strokeVisible?: boolean
   }>(),
   {
     size: 20,
@@ -33,9 +31,7 @@ const props = withDefaults(
     fillOpacity: 1,
     strokeOpacity: 1,
     fillEnabled: undefined,
-    fillVisible: undefined,
     strokeEnabled: undefined,
-    strokeVisible: undefined,
   },
 )
 
@@ -43,9 +39,7 @@ const channels = computed(() =>
   resolveIconChannels({
     paint: props.paint,
     fillEnabled: props.fillEnabled,
-    fillVisible: props.fillVisible,
     strokeEnabled: props.strokeEnabled,
-    strokeVisible: props.strokeVisible,
   }),
 )
 const fillColor = computed(() => {

@@ -48,9 +48,7 @@ const props = withDefaults(
     initialStrokeOpacity?: number
     initialStrokeWidth?: number
     initialFillEnabled?: boolean
-    initialFillVisible?: boolean
     initialStrokeEnabled?: boolean
-    initialStrokeVisible?: boolean
     initialAliases?: string[]
     /** Import may target the shipped Lucide set; edit stays in user libraries. */
     allowBuiltinLibrary?: boolean
@@ -81,9 +79,7 @@ const emit = defineEmits<{
       aliases: string[]
       paint: IconPaint
       fillEnabled: boolean
-      fillVisible: boolean
       strokeEnabled: boolean
-      strokeVisible: boolean
       fillColor: string
       strokeColor: string
       fillOpacity: number
@@ -111,9 +107,7 @@ const {
   selectedIds,
   elements,
   fillEnabled,
-  fillVisible,
   strokeEnabled,
-  strokeVisible,
 } = storeToRefs(editor)
 const {
   cornerRadius,
@@ -816,9 +810,7 @@ type DirtyBaseline = {
   categoryId: CustomCategoryId | null
   paint: IconPaint
   fillEnabled: boolean
-  fillVisible: boolean
   strokeEnabled: boolean
-  strokeVisible: boolean
   fillColor: string
   strokeColor: string
   fillOpacity: number
@@ -850,9 +842,7 @@ const dirty = computed(() => {
     (categoryId.value ?? null) !== baseline.categoryId ||
     paint.value !== baseline.paint ||
     fillEnabled.value !== baseline.fillEnabled ||
-    fillVisible.value !== baseline.fillVisible ||
     strokeEnabled.value !== baseline.strokeEnabled ||
-    strokeVisible.value !== baseline.strokeVisible ||
     fillColor.value !== baseline.fillColor ||
     strokeColor.value !== baseline.strokeColor ||
     Math.abs(fillOpacity.value - baseline.fillOpacity) > 1e-6 ||
@@ -871,9 +861,7 @@ const recaptureBaseline = (): void => {
     categoryId: categoryId.value ?? null,
     paint: paint.value,
     fillEnabled: fillEnabled.value,
-    fillVisible: fillVisible.value,
     strokeEnabled: strokeEnabled.value,
-    strokeVisible: strokeVisible.value,
     fillColor: fillColor.value,
     strokeColor: strokeColor.value,
     fillOpacity: fillOpacity.value,
@@ -981,9 +969,7 @@ const save = () => {
     aliases: parsedAliases.value,
     paint: editor.paint,
     fillEnabled: editor.fillEnabled,
-    fillVisible: editor.fillVisible,
     strokeEnabled: editor.strokeEnabled,
-    strokeVisible: editor.strokeVisible,
     fillColor: editor.fillColor,
     strokeColor: editor.strokeColor,
     fillOpacity: editor.fillOpacity,
@@ -1058,17 +1044,13 @@ onMounted(() => {
     {
       paint: props.paint,
       fillEnabled: props.initialFillEnabled,
-      fillVisible: props.initialFillVisible,
       strokeEnabled: props.initialStrokeEnabled,
-      strokeVisible: props.initialStrokeVisible,
     },
     props.initialNodes,
   )
   editor.load(nodesToElements(migrated.nodes), props.paint, {
     fillEnabled: migrated.channels.fillEnabled,
-    fillVisible: migrated.channels.fillVisible,
     strokeEnabled: migrated.channels.strokeEnabled,
-    strokeVisible: migrated.channels.strokeVisible,
   })
   editor.fillColor = props.initialFillColor ?? settings.color
   editor.strokeColor = props.initialStrokeColor ?? settings.color
@@ -1567,7 +1549,6 @@ onBeforeUnmount(() => {
             <div
               ref="fillField"
               class="input-box paint-combo"
-              :class="{ 'is-hidden-channel': !fillVisible }"
             >
               <div class="field-leading">
                 <button
@@ -1648,7 +1629,6 @@ onBeforeUnmount(() => {
             v-if="strokeEnabled"
             ref="strokeFieldEl"
             class="input-box paint-combo"
-            :class="{ 'is-hidden-channel': !strokeVisible }"
           >
             <div class="field-leading">
               <button
@@ -2721,10 +2701,6 @@ onBeforeUnmount(() => {
 .channel-add:hover {
   border-color: var(--line-strong);
   color: var(--ink);
-}
-
-.is-hidden-channel {
-  opacity: 0.55;
 }
 
 .field-hint {

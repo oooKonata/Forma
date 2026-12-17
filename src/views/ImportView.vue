@@ -83,9 +83,7 @@ const save = (payload: {
   aliases: string[]
   paint: IconPaint
   fillEnabled: boolean
-  fillVisible: boolean
   strokeEnabled: boolean
-  strokeVisible: boolean
   fillColor: string
   strokeColor: string
   fillOpacity: number
@@ -110,9 +108,7 @@ const save = (payload: {
     aliases: payload.aliases,
     paint: payload.paint,
     fillEnabled: payload.fillEnabled,
-    fillVisible: payload.fillVisible,
     strokeEnabled: payload.strokeEnabled,
-    strokeVisible: payload.strokeVisible,
     fillColor: payload.fillColor,
     strokeColor: payload.strokeColor,
     fillOpacity: payload.fillOpacity,

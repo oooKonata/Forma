@@ -42,11 +42,9 @@ export type CustomIconSource = {
 
 export type CustomIconMeta = {
   paint: IconPaint
-  /** Paint channels: enabled = exists, visible = eye toggle. Absent = legacy, derived from paint. */
+  /** Paint channels: enabled = exists. Absent = legacy, derived from paint. */
   fillEnabled?: boolean
-  fillVisible?: boolean
   strokeEnabled?: boolean
-  strokeVisible?: boolean
   /** Fill / stroke colours chosen in the editor; absent = app setting. */
   fillColor?: string
   strokeColor?: string

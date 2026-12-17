@@ -116,9 +116,7 @@ export type CustomIconInput = {
   aliases?: string[]
   paint: IconPaint
   fillEnabled?: boolean
-  fillVisible?: boolean
   strokeEnabled?: boolean
-  strokeVisible?: boolean
   fillColor?: string
   strokeColor?: string
   fillOpacity?: number
@@ -481,9 +479,7 @@ export const useLibraryStore = defineStore('library', () => {
       custom: {
         paint: input.paint,
         fillEnabled: input.fillEnabled,
-        fillVisible: input.fillVisible,
         strokeEnabled: input.strokeEnabled,
-        strokeVisible: input.strokeVisible,
         fillColor: input.fillColor,
         strokeColor: input.strokeColor,
         fillOpacity: input.fillOpacity,
@@ -520,9 +516,7 @@ export const useLibraryStore = defineStore('library', () => {
       aliases?: string[]
       paint?: IconPaint
       fillEnabled?: boolean
-      fillVisible?: boolean
       strokeEnabled?: boolean
-      strokeVisible?: boolean
       fillColor?: string
       strokeColor?: string
       fillOpacity?: number
@@ -584,9 +578,7 @@ export const useLibraryStore = defineStore('library', () => {
               libraryId,
               paint: input.paint ?? icon.custom.paint,
               fillEnabled: input.fillEnabled ?? icon.custom.fillEnabled,
-              fillVisible: input.fillVisible ?? icon.custom.fillVisible,
               strokeEnabled: input.strokeEnabled ?? icon.custom.strokeEnabled,
-              strokeVisible: input.strokeVisible ?? icon.custom.strokeVisible,
               fillColor: input.fillColor ?? icon.custom.fillColor,
               strokeColor: input.strokeColor ?? icon.custom.strokeColor,
               fillOpacity: input.fillOpacity ?? icon.custom.fillOpacity,
@@ -750,14 +742,8 @@ export const useLibraryStore = defineStore('library', () => {
             ...(icon.custom.fillEnabled !== undefined
               ? { fillEnabled: icon.custom.fillEnabled }
               : {}),
-            ...(icon.custom.fillVisible !== undefined
-              ? { fillVisible: icon.custom.fillVisible }
-              : {}),
             ...(icon.custom.strokeEnabled !== undefined
               ? { strokeEnabled: icon.custom.strokeEnabled }
-              : {}),
-            ...(icon.custom.strokeVisible !== undefined
-              ? { strokeVisible: icon.custom.strokeVisible }
               : {}),
             ...(icon.custom.fillColor !== undefined
               ? { fillColor: icon.custom.fillColor }

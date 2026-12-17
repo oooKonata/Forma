@@ -95,9 +95,7 @@ const onFocus = (event: FocusEvent) => {
         :fill-opacity="iconFillOpacity"
         :stroke-opacity="iconStrokeOpacity"
         :fill-enabled="iconChannels.fillEnabled"
-        :fill-visible="iconChannels.fillVisible"
         :stroke-enabled="iconChannels.strokeEnabled"
-        :stroke-visible="iconChannels.strokeVisible"
       />
     </button>
   </li>
