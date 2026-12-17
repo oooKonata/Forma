@@ -80,7 +80,6 @@ const initialStrokeWidth = computed(
 )
 const initialFillEnabled = computed(() => icon.value?.custom?.fillEnabled)
 const initialStrokeEnabled = computed(() => icon.value?.custom?.strokeEnabled)
-const initialAliases = computed(() => icon.value?.aliases ?? [])
 
 const ready = ref(false)
 const name = ref('')
@@ -175,7 +174,6 @@ const save = (payload: {
   libraryId: LibraryId
   categoryId: CustomCategoryId | null
   nodes: IconNode
-  aliases: string[]
   paint: IconPaint
   fillEnabled: boolean
   strokeEnabled: boolean
@@ -207,7 +205,6 @@ const save = (payload: {
       categoryId: payload.categoryId,
       libraryId: payload.libraryId,
       nodes: payload.nodes,
-      aliases: payload.aliases,
       paint: payload.paint,
       fillEnabled: payload.fillEnabled,
       strokeEnabled: payload.strokeEnabled,
@@ -236,7 +233,6 @@ const save = (payload: {
     const result = library.addCustomIcon({
       name: payload.name,
       nodes: payload.nodes,
-      aliases: payload.aliases,
       paint: payload.paint,
       fillEnabled: payload.fillEnabled,
       strokeEnabled: payload.strokeEnabled,
@@ -307,7 +303,6 @@ onBeforeUnmount(() => {
     :initial-stroke-width="initialStrokeWidth"
     :initial-fill-enabled="initialFillEnabled"
     :initial-stroke-enabled="initialStrokeEnabled"
-    :initial-aliases="initialAliases"
     :initial-name="name"
     :initial-library-id="libraryId"
     :initial-category-id="categoryId"

@@ -47,7 +47,6 @@ const props = withDefaults(
     initialStrokeWidth?: number
     initialFillEnabled?: boolean
     initialStrokeEnabled?: boolean
-    initialAliases?: string[]
     /** Import may target the shipped Lucide set; edit stays in user libraries. */
     allowBuiltinLibrary?: boolean
     /** Ignore this icon when checking duplicate names (rename in place). */
@@ -74,7 +73,6 @@ const emit = defineEmits<{
       libraryId: LibraryId
       categoryId: CustomCategoryId | null
       nodes: IconNode
-      aliases: string[]
       paint: IconPaint
       fillEnabled: boolean
       strokeEnabled: boolean
@@ -255,21 +253,6 @@ const onNumberFieldKeydown = (
 }
 
 const name = ref(props.initialName)
-const aliasesText = ref((props.initialAliases ?? []).join(', '))
-const parsedAliases = computed<string[]>(() => {
-  const seen = new Set<string>()
-  const list: string[] = []
-  for (const raw of aliasesText.value.split(/[,，]/)) {
-    const alias = raw.trim()
-    if (!alias) continue
-    const key = alias.toLowerCase()
-    if (seen.has(key)) continue
-    seen.add(key)
-    list.push(alias)
-  }
-  return list
-})
-const aliasesKey = computed(() => parsedAliases.value.join('|'))
 const libraryId = ref<LibraryId>(props.initialLibraryId)
 const categoryId = ref<CustomCategoryId | null>(props.initialCategoryId ?? null)
 const creatingLibrary = ref(false)
@@ -721,7 +704,6 @@ const nodes = computed(() => elementsToNodes(editor.elements))
 type DirtyBaseline = {
   signature: string
   name: string
-  aliases: string
   libraryId: LibraryId
   categoryId: CustomCategoryId | null
   paint: IconPaint
@@ -753,7 +735,6 @@ const dirty = computed(() => {
   if (!baseline) return false
   return (
     name.value.trim() !== baseline.name ||
-    aliasesKey.value !== baseline.aliases ||
     libraryId.value !== baseline.libraryId ||
     (categoryId.value ?? null) !== baseline.categoryId ||
     paint.value !== baseline.paint ||
@@ -772,7 +753,6 @@ const recaptureBaseline = (): void => {
   dirtyBaseline.value = {
     signature: nodesSignature(),
     name: name.value.trim(),
-    aliases: aliasesKey.value,
     libraryId: libraryId.value,
     categoryId: categoryId.value ?? null,
     paint: paint.value,
@@ -882,7 +862,6 @@ const save = () => {
     libraryId: libraryId.value,
     categoryId: categoryId.value,
     nodes: nodes.value,
-    aliases: parsedAliases.value,
     paint: editor.paint,
     fillEnabled: editor.fillEnabled,
     strokeEnabled: editor.strokeEnabled,
@@ -1538,19 +1517,6 @@ onBeforeUnmount(() => {
                 placeholder="icon-name"
               />
               <p v-if="nameError" class="field-error">{{ nameError }}</p>
-            </label>
-
-            <label class="field">
-              <span class="field-label">Aliases</span>
-              <input
-                v-model="aliasesText"
-                type="text"
-                class="field-input"
-                spellcheck="false"
-                autocomplete="off"
-                placeholder="Comma-separated, e.g. trash, bin"
-              />
-              <p class="field-hint">Search also matches these names.</p>
             </label>
 
             <div class="field">
@@ -2417,12 +2383,5 @@ onBeforeUnmount(() => {
   color: var(--ink);
 }
 
-.field-hint {
-  margin: 0;
-  color: var(--muted);
-  font-family: var(--font-ui);
-  font-size: 11px;
-  line-height: 14px;
-}
 
 </style>

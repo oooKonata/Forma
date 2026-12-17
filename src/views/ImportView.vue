@@ -80,7 +80,6 @@ const save = (payload: {
   libraryId: LibraryId
   categoryId: CustomCategoryId | null
   nodes: IconNode
-  aliases: string[]
   paint: IconPaint
   fillEnabled: boolean
   strokeEnabled: boolean
@@ -105,7 +104,6 @@ const save = (payload: {
   const result = library.addCustomIcon({
     name: payload.name,
     nodes: payload.nodes,
-    aliases: payload.aliases,
     paint: payload.paint,
     fillEnabled: payload.fillEnabled,
     strokeEnabled: payload.strokeEnabled,
