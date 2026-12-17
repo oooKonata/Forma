@@ -417,9 +417,6 @@ const addFillChannel = (): void => {
 const addStrokeChannel = (): void => {
   editor.addChannel('stroke')
 }
-const removeFillChannel = (): void => {
-  editor.removeChannel('fill')
-}
 const removeStrokeChannel = (): void => {
   editor.removeChannel('stroke')
 }
@@ -1561,37 +1558,6 @@ onBeforeUnmount(() => {
         <div class="panel-section">
           <div class="field-head">
             <span class="section-title">Fill</span>
-            <div class="channel-actions">
-              <button
-                type="button"
-                class="channel-action"
-                :class="{ 'is-off': !fillVisible }"
-                :title="fillVisible ? 'Hide fill' : 'Show fill'"
-                :aria-label="fillVisible ? 'Hide fill' : 'Show fill'"
-                :aria-pressed="fillVisible"
-                @click="toggleFillVisibility"
-              >
-                <UiIcon
-                  :name="fillVisible ? 'Eye' : 'EyeOff'"
-                  :size="14"
-                  :stroke-width="2"
-                />
-              </button>
-              <button
-                type="button"
-                class="channel-action"
-                :class="{ 'is-off': !fillEnabled }"
-                :title="fillEnabled ? 'Delete fill' : 'Add fill'"
-                :aria-label="fillEnabled ? 'Delete fill' : 'Add fill'"
-                @click="fillEnabled ? removeFillChannel() : addFillChannel()"
-              >
-                <UiIcon
-                  :name="fillEnabled ? 'Trash2' : 'Plus'"
-                  :size="14"
-                  :stroke-width="2"
-                />
-              </button>
-            </div>
           </div>
 
           <div v-if="!fillEnabled" class="channel-empty">
@@ -1606,57 +1572,73 @@ onBeforeUnmount(() => {
             </button>
           </div>
 
-          <div
-            v-if="fillEnabled"
-            ref="fillField"
-            class="input-box paint-combo"
-            :class="{ 'is-hidden-channel': !fillVisible }"
-          >
-            <div class="field-leading">
-              <button
-                type="button"
-                class="color-swatch swatch-custom"
-                :class="{ 'is-open': fillPickerOpen }"
+          <div v-if="fillEnabled" class="paint-row">
+            <div
+              ref="fillField"
+              class="input-box paint-combo"
+              :class="{ 'is-hidden-channel': !fillVisible }"
+            >
+              <div class="field-leading">
+                <button
+                  type="button"
+                  class="color-swatch swatch-custom"
+                  :class="{ 'is-open': fillPickerOpen }"
+                  title="Fill color"
+                  aria-label="Fill color"
+                  aria-haspopup="dialog"
+                  :aria-expanded="fillPickerOpen"
+                  @click="toggleFillPicker"
+                >
+                  <span
+                    class="color-swatch__fill"
+                    :style="{ backgroundColor: fillColor }"
+                  />
+                </button>
+              </div>
+              <input
+                :value="fillHexDraft"
+                type="text"
+                class="color-hex"
+                spellcheck="false"
+                maxlength="7"
+                placeholder="#1B1A16"
                 title="Fill color"
                 aria-label="Fill color"
-                aria-haspopup="dialog"
-                :aria-expanded="fillPickerOpen"
-                @click="toggleFillPicker"
-              >
-                <span
-                  class="color-swatch__fill"
-                  :style="{ backgroundColor: fillColor }"
-                />
-              </button>
+                @focus="selectAllText"
+                @input="onFillHexInput"
+                @blur="commitFillHex"
+                @keydown.enter.prevent="commitFillHex"
+              />
+              <span class="paint-divider" aria-hidden="true" />
+              <input
+                class="field-number paint-opacity"
+                type="text"
+                inputmode="decimal" autocomplete="off"
+                :value="fillOpacityFieldValue()"
+                title="Fill opacity"
+                aria-label="Fill opacity"
+                @focus="beginNumberEdit"
+                @input="setFillOpacityFromField"
+                @blur="endNumberEdit($event, fillOpacityFieldValue)"
+                @keydown="onFillOpacityKeydown"
+              />
+              <span class="field-trailing">%</span>
             </div>
-            <input
-              :value="fillHexDraft"
-              type="text"
-              class="color-hex"
-              spellcheck="false"
-              maxlength="7"
-              placeholder="#1B1A16"
-              title="Fill color"
-              aria-label="Fill color"
-              @focus="selectAllText"
-              @input="onFillHexInput"
-              @blur="commitFillHex"
-              @keydown.enter.prevent="commitFillHex"
-            />
-            <span class="paint-divider" aria-hidden="true" />
-            <input
-              class="field-number paint-opacity"
-              type="text"
-              inputmode="decimal" autocomplete="off"
-              :value="fillOpacityFieldValue()"
-              title="Fill opacity"
-              aria-label="Fill opacity"
-              @focus="beginNumberEdit"
-              @input="setFillOpacityFromField"
-              @blur="endNumberEdit($event, fillOpacityFieldValue)"
-              @keydown="onFillOpacityKeydown"
-            />
-            <span class="field-trailing">%</span>
+            <button
+              type="button"
+              class="channel-action"
+              :class="{ 'is-off': !fillVisible }"
+              :title="fillVisible ? 'Hide fill' : 'Show fill'"
+              :aria-label="fillVisible ? 'Hide fill' : 'Show fill'"
+              :aria-pressed="fillVisible"
+              @click="toggleFillVisibility"
+            >
+              <UiIcon
+                :name="fillVisible ? 'Eye' : 'EyeOff'"
+                :size="14"
+                :stroke-width="2"
+              />
+            </button>
           </div>
 
           <ColorPicker
@@ -2755,6 +2737,18 @@ onBeforeUnmount(() => {
 
 .paint-combo .field-trailing {
   margin-left: -6px;
+}
+
+/* Fill input row: color well + visibility toggle. */
+.paint-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.paint-row .paint-combo {
+  flex: 1;
+  min-width: 0;
 }
 
 /* Paint channel controls: eye (visibility), trash/plus (delete/add). */
