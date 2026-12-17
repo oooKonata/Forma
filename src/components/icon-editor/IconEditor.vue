@@ -9,7 +9,6 @@ import EditCanvas from '@/components/edit/EditCanvas.vue'
 import EditToolbar from '@/components/edit/EditToolbar.vue'
 import ElementList from '@/components/icon-editor/ElementList.vue'
 import ExportDialog from '@/components/icon-editor/ExportDialog.vue'
-import IconGlyph from '@/components/IconGlyph.vue'
 import UiIcon from '@/components/UiIcon.vue'
 import { useToast } from '@/composables/useToast'
 import {
@@ -499,8 +498,6 @@ const centerSelection = (): void => {
     toast.showToast('Nothing to center.')
   }
 }
-
-const PREVIEW_SIZES = [16, 24, 32] as const
 
 /**
  * Multi-selection size reads from the union box. When the selected objects have
@@ -1968,31 +1965,6 @@ onBeforeUnmount(() => {
             <EditCanvas @request-close="cancel" />
           </div>
           <EditToolbar />
-          <div class="size-preview" aria-label="Size preview">
-            <span class="size-preview__label">Preview</span>
-            <div
-              v-for="size in PREVIEW_SIZES"
-              :key="size"
-              class="size-preview__item"
-              :title="`${size} × ${size}`"
-            >
-              <IconGlyph
-                :nodes="nodes"
-                :size="size"
-                :paint="editor.paint"
-                :stroke-width="editor.strokeWidth"
-                :fill-color="editor.fillColor"
-                :stroke-color="editor.strokeColor"
-                :fill-opacity="editor.fillOpacity"
-                :stroke-opacity="editor.strokeOpacity"
-                :fill-enabled="editor.fillEnabled"
-                :fill-visible="editor.fillVisible"
-                :stroke-enabled="editor.strokeEnabled"
-                :stroke-visible="editor.strokeVisible"
-              />
-              <span class="size-preview__px">{{ size }}</span>
-            </div>
-          </div>
         </div>
       </div>
     </section>
@@ -3093,40 +3065,4 @@ onBeforeUnmount(() => {
   line-height: 14px;
 }
 
-/* Real-size preview strip under the toolbar: 16 / 24 / 32 px. */
-.size-preview {
-  display: flex;
-  flex: 0 0 auto;
-  align-self: center;
-  align-items: flex-end;
-  gap: 24px;
-  padding: 10px 16px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--paper-card);
-}
-
-.size-preview__label {
-  align-self: center;
-  color: var(--muted);
-  font-family: var(--font-ui);
-  font-size: var(--text-small);
-  line-height: 16px;
-}
-
-.size-preview__item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 4px;
-  min-width: 32px;
-}
-
-.size-preview__px {
-  color: var(--muted);
-  font-family: var(--font-ui);
-  font-size: 10px;
-  line-height: 12px;
-}
 </style>
