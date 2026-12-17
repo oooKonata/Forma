@@ -391,6 +391,12 @@ const addFillChannel = (): void => {
 const addStrokeChannel = (): void => {
   editor.addChannel('stroke')
 }
+const removeFillChannel = (): void => {
+  editor.setChannelEnabled('fill', false)
+}
+const removeStrokeChannel = (): void => {
+  editor.setChannelEnabled('stroke', false)
+}
 
 /**
  * Multi-selection size reads from the union box. When the selected objects have
@@ -1217,10 +1223,10 @@ onBeforeUnmount(() => {
               type="button"
               class="channel-add"
               title="Add a fill channel"
+              aria-label="Add a fill channel"
               @click="addFillChannel"
             >
-              <UiIcon name="Plus" :size="14" :stroke-width="2" />
-              <span>Add fill</span>
+              <UiIcon name="Plus" :size="16" :stroke-width="2" />
             </button>
           </div>
 
@@ -1275,6 +1281,15 @@ onBeforeUnmount(() => {
               />
               <span class="field-trailing">%</span>
             </div>
+            <button
+              type="button"
+              class="channel-remove"
+              title="Remove fill channel"
+              aria-label="Remove fill channel"
+              @click="removeFillChannel"
+            >
+              <UiIcon name="Minus" :size="16" :stroke-width="2" />
+            </button>
           </div>
 
           <ColorPicker
@@ -1297,15 +1312,15 @@ onBeforeUnmount(() => {
               type="button"
               class="channel-add"
               title="Add a stroke channel"
+              aria-label="Add a stroke channel"
               @click="addStrokeChannel"
             >
-              <UiIcon name="Plus" :size="14" :stroke-width="2" />
-              <span>Add stroke</span>
+              <UiIcon name="Plus" :size="16" :stroke-width="2" />
             </button>
           </div>
 
+          <div v-if="strokeEnabled" class="paint-row">
           <div
-            v-if="strokeEnabled"
             ref="strokeFieldEl"
             class="input-box paint-combo"
           >
@@ -1354,6 +1369,16 @@ onBeforeUnmount(() => {
               @keydown="onStrokeOpacityKeydown"
             />
             <span class="field-trailing">%</span>
+          </div>
+          <button
+            type="button"
+            class="channel-remove"
+            title="Remove stroke channel"
+            aria-label="Remove stroke channel"
+            @click="removeStrokeChannel"
+          >
+            <UiIcon name="Minus" :size="16" :stroke-width="2" />
+          </button>
           </div>
           <ColorPicker
             v-if="strokePickerOpen"
@@ -1839,21 +1864,22 @@ onBeforeUnmount(() => {
   opacity: 0.45;
 }
 
-/* Opacity, corner radius and the split-corners toggle share one row; the
-   four corner fields sit under the two fields, aligned to their columns. */
+/* The corner radius well stretches across the full sidebar width; the
+   split-corners toggle sits beside it, and the four corner fields sit under
+   both across the whole row. */
 .appearance-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 
 .appearance-grid.with-toggle {
-  grid-template-columns: repeat(2, minmax(0, 1fr)) 36px;
+  grid-template-columns: minmax(0, 1fr) 36px;
 }
 
 .corner-grid {
   display: grid;
-  grid-column: 1 / 3;
+  grid-column: 1 / -1;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
@@ -2260,11 +2286,12 @@ onBeforeUnmount(() => {
   margin-left: 2px;
 }
 
-/* Fill input row: color well + visibility toggle. */
+/* Fill/stroke input row: color well + remove button, matching the
+   radius field + corner toggle layout. */
 .paint-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .paint-row .paint-combo {
@@ -2274,20 +2301,20 @@ onBeforeUnmount(() => {
 
 .channel-empty {
   display: flex;
+  width: 100%;
 }
 
 .channel-add {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  display: grid;
+  flex: 1;
+  width: 100%;
   height: 36px;
-  padding: 0 12px;
+  padding: 0;
+  place-items: center;
   border: 1px dashed var(--line);
   border-radius: 8px;
   background: transparent;
   color: var(--muted);
-  font-family: var(--font-ui);
-  font-size: var(--text-body);
   cursor: pointer;
   transition:
     border-color 140ms ease,
@@ -2295,6 +2322,28 @@ onBeforeUnmount(() => {
 }
 
 .channel-add:hover {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.channel-remove {
+  display: grid;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper-card);
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.channel-remove:hover {
   border-color: var(--line-strong);
   color: var(--ink);
 }

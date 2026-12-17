@@ -203,6 +203,7 @@ const toggleLocked = (element: EditorElement): void => {
   display: flex;
   flex: 0 0 auto;
   flex-direction: column;
+  gap: 2px;
   margin: 0;
   padding: 3px;
   border: 1px solid var(--line);
