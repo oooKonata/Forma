@@ -117,47 +117,6 @@ export const useEditStore = defineStore('edit', () => {
   const past = ref<string[]>([])
   const future = ref<string[]>([])
 
-  /** Values the icon opened with; the inspector's Reset links restore them. */
-  type BaselineSnapshot = {
-    fillEnabled: boolean
-    fillVisible: boolean
-    strokeEnabled: boolean
-    strokeVisible: boolean
-    fillColor: string
-    strokeColor: string
-    fillOpacity: number
-    strokeOpacity: number
-    strokeWidth: number
-    elements: Record<string, EditorElement>
-  }
-  const baseline = ref<BaselineSnapshot | null>(null)
-
-  const captureBaseline = (): void => {
-    baseline.value = {
-      fillEnabled: fillEnabled.value,
-      fillVisible: fillVisible.value,
-      strokeEnabled: strokeEnabled.value,
-      strokeVisible: strokeVisible.value,
-      fillColor: fillColor.value,
-      strokeColor: strokeColor.value,
-      fillOpacity: fillOpacity.value,
-      strokeOpacity: strokeOpacity.value,
-      strokeWidth: strokeWidth.value,
-      elements: Object.fromEntries(
-        elements.value.map((element) => [element.id, clone(element)]),
-      ),
-    }
-  }
-
-  /** New shapes remember how they were born so Reset works on them too.
-   *  Only the first sighting is stored: later edits must not move the goal. */
-  const rememberBaseline = (element: EditorElement): void => {
-    if (!baseline.value) captureBaseline()
-    if (baseline.value && !baseline.value.elements[element.id]) {
-      baseline.value.elements[element.id] = clone(element)
-    }
-  }
-
   const selected = computed<EditorElement | null>(
     () => elements.value.find((element) => element.id === selectedId.value) ?? null,
   )
@@ -299,7 +258,6 @@ export const useEditStore = defineStore('edit', () => {
     penCursor.value = null
     past.value = []
     future.value = []
-    baseline.value = null
     clearHistoryHold()
     syncCornerMode()
   }
@@ -335,38 +293,6 @@ export const useEditStore = defineStore('edit', () => {
       channel,
       channel === 'fill' ? !fillVisible.value : !strokeVisible.value,
     )
-  }
-
-  const fillChannelAtBaseline = computed<boolean>(() => {
-    const base = baseline.value
-    if (!base) return true
-    return (
-      fillEnabled.value === base.fillEnabled &&
-      fillVisible.value === base.fillVisible
-    )
-  })
-
-  const strokeChannelAtBaseline = computed<boolean>(() => {
-    const base = baseline.value
-    if (!base) return true
-    return (
-      strokeEnabled.value === base.strokeEnabled &&
-      strokeVisible.value === base.strokeVisible
-    )
-  })
-
-  const resetFillChannel = (): void => {
-    const base = baseline.value
-    if (!base) return
-    fillEnabled.value = base.fillEnabled
-    fillVisible.value = base.fillVisible
-  }
-
-  const resetStrokeChannel = (): void => {
-    const base = baseline.value
-    if (!base) return
-    strokeEnabled.value = base.strokeEnabled
-    strokeVisible.value = base.strokeVisible
   }
 
   const selectedPaths = computed(() =>
@@ -857,7 +783,6 @@ export const useEditStore = defineStore('edit', () => {
     selectedId.value = element.id
     selectedIds.value = [element.id]
     tool.value = 'select'
-    rememberBaseline(element)
   }
 
   const addRect = (
@@ -880,7 +805,6 @@ export const useEditStore = defineStore('edit', () => {
     selectedId.value = element.id
     selectedIds.value = [element.id]
     tool.value = 'select'
-    rememberBaseline(element)
   }
 
   const addLine = (x1: number, y1: number, x2: number, y2: number): void => {
@@ -897,7 +821,6 @@ export const useEditStore = defineStore('edit', () => {
     selectedId.value = element.id
     selectedIds.value = [element.id]
     tool.value = 'select'
-    rememberBaseline(element)
   }
 
   const penAddPoint = (entry: PenPoint): void => {
@@ -959,7 +882,6 @@ export const useEditStore = defineStore('edit', () => {
     selectedIds.value = [element.id]
     selectedAnchorId.value = close ? 'p0end' : `p${commands.length - 1}end`
     tool.value = 'select'
-    rememberBaseline(element)
   }
 
   const penCancel = (): void => {
@@ -1228,90 +1150,6 @@ export const useEditStore = defineStore('edit', () => {
   const sameNumber = (a: number, b: number, tolerance = 1e-6): boolean =>
     Math.abs(a - b) <= tolerance
 
-  /** True when every selected element sits exactly at its baseline position. */
-  const positionAtBaseline = computed<boolean>(() => {
-    const list = selectedElements.value
-    if (!list.length) return true
-    return list.every((element) => {
-      const base = baseline.value?.elements[element.id]
-      if (!base) return false
-      const current = positionOf(element)
-      const original = positionOf(base)
-      return (
-        !!current &&
-        !!original &&
-        sameNumber(current.x, original.x) &&
-        sameNumber(current.y, original.y)
-      )
-    })
-  })
-
-  /** True when the document fill colour is the one the icon opened with. */
-  const fillColorAtBaseline = computed<boolean>(() => {
-    if (!baseline.value) return true
-    return fillColor.value.toLowerCase() === baseline.value.fillColor.toLowerCase()
-  })
-
-  /** True when the document stroke colour is the one the icon opened with. */
-  const strokeColorAtBaseline = computed<boolean>(() => {
-    if (!baseline.value) return true
-    return strokeColor.value.toLowerCase() === baseline.value.strokeColor.toLowerCase()
-  })
-
-  const fillOpacityAtBaseline = computed<boolean>(() => {
-    if (!baseline.value) return true
-    return sameNumber(fillOpacity.value, baseline.value.fillOpacity)
-  })
-
-  const strokeOpacityAtBaseline = computed<boolean>(() => {
-    if (!baseline.value) return true
-    return sameNumber(strokeOpacity.value, baseline.value.strokeOpacity)
-  })
-
-  /** True when the stroke width is the one the icon opened with. */
-  const strokeAtBaseline = computed<boolean>(() => {
-    if (!baseline.value) return true
-    return sameNumber(strokeWidth.value, baseline.value.strokeWidth)
-  })
-
-  /** True when the primary selection still has its original size. */
-  const layoutAtBaseline = computed<boolean>(() => {
-    const element = selected.value
-    const base = element && baseline.value?.elements[element.id]
-    if (!element || !base) return true
-    const current = boundsOf(element)
-    const original = boundsOf(base)
-    if (!current || !original) return true
-    return (
-      sameNumber(current.width, original.width, 1e-3) &&
-      sameNumber(current.height, original.height, 1e-3)
-    )
-  })
-
-  /** True when the selected rectangle still has its original corner radii. */
-  const radiiAtBaseline = computed<boolean>(() => {
-    const element = selected.value
-    if (!element || element.kind !== 'rect') return true
-    const base = baseline.value?.elements[element.id]
-    if (!base || base.kind !== 'rect') return true
-    const original = clampRectRadii(base.radii ?? [0, 0, 0, 0], element)
-    return original.every((value, index) =>
-      sameNumber(value, element.radii[index] ?? 0),
-    )
-  })
-
-  /** True when the edited vertex still sits where the icon opened with. */
-  const vertexPositionAtBaseline = computed<boolean>(() => {
-    const path = editingPath.value
-    const index = vertexIndex.value
-    const base = path && baseline.value?.elements[path.id]
-    if (!path || index === null || !base || base.kind !== 'path') return true
-    const current = pathCommandEnd(path.commands, index)
-    const original = pathCommandEnd(base.commands, index)
-    if (!current || !original) return true
-    return sameNumber(current.x, original.x) && sameNumber(current.y, original.y)
-  })
-
   /** Moves the whole selection so its top-left lands on `value` on one axis. */
   const setSelectionPosition = (axis: 'x' | 'y', value: number): void => {
     if (!Number.isFinite(value)) return
@@ -1329,28 +1167,9 @@ export const useEditStore = defineStore('edit', () => {
     if (entries.every((entry) => entry.position[axis] === value)) return
     snapshot()
     entries.forEach((entry) => {
-      rememberBaseline(entry.element)
       const dx = axis === 'x' ? value - entry.position.x : 0
       const dy = axis === 'y' ? value - entry.position.y : 0
       updateElement(entry.element.id, translateElement(entry.element, dx, dy))
-    })
-  }
-
-  /** Restores every selected element to the position it had on load. */
-  const resetSelectionPosition = (): void => {
-    const entries = selectedElements.value
-      .map((element) => ({
-        element,
-        base: baseline.value?.elements[element.id],
-      }))
-      .filter(
-        (entry): entry is { element: EditorElement; base: EditorElement } =>
-          !!entry.base,
-      )
-    if (!entries.length) return
-    snapshot()
-    entries.forEach(({ element, base }) => {
-      updateElement(element.id, clone(base))
     })
   }
 
@@ -1518,7 +1337,6 @@ interface ElementBox {
       )
       return
     }
-    entries.forEach((element) => rememberBaseline(element))
     applyResizeSelection(
       entries.map((element) => clone(element)),
       bounds,
@@ -1583,7 +1401,6 @@ interface ElementBox {
     if (!pending.length) return
     snapshot()
     pending.forEach(({ element, dx, dy }) => {
-      rememberBaseline(element)
       updateElement(element.id, translateElement(element, dx, dy))
     })
   }
@@ -1629,7 +1446,6 @@ interface ElementBox {
     if (!pending.length) return
     snapshot()
     pending.forEach(({ element, dx, dy }) => {
-      rememberBaseline(element)
       updateElement(element.id, translateElement(element, dx, dy))
     })
   }
@@ -1753,72 +1569,6 @@ interface ElementBox {
       updateElement(element.id, path)
     })
     syncCornerMode()
-  }
-
-  /** Reset links in the inspector restore the icon's opening values. */
-  const resetFillColor = (): void => {
-    if (baseline.value) fillColor.value = baseline.value.fillColor
-  }
-
-  const resetStrokeColor = (): void => {
-    if (baseline.value) strokeColor.value = baseline.value.strokeColor
-  }
-
-  const resetFillOpacity = (): void => {
-    if (baseline.value) fillOpacity.value = baseline.value.fillOpacity
-  }
-
-  const resetStrokeOpacity = (): void => {
-    if (baseline.value) strokeOpacity.value = baseline.value.strokeOpacity
-  }
-
-  const resetStroke = (): void => {
-    if (baseline.value) strokeWidth.value = baseline.value.strokeWidth
-  }
-
-  const resetLayout = (): void => {
-    const element = selected.value
-    const baseElement = element && baseline.value?.elements[element.id]
-    if (!element || !baseElement) return
-    const target = boundsOf(baseElement)
-    const current = boundsOf(element)
-    if (!target || !current) return
-    if (
-      sameNumber(target.width, current.width, 1e-3) &&
-      sameNumber(target.height, current.height, 1e-3)
-    ) {
-      return
-    }
-    snapshot()
-    applyResize(clone(element), {
-      x: current.x,
-      y: current.y,
-      width: target.width,
-      height: target.height,
-    })
-  }
-
-  const resetRadii = (): void => {
-    const element = selected.value
-    const baseElement = element && baseline.value?.elements[element.id]
-    if (!element || element.kind !== 'rect') return
-    if (!baseElement || baseElement.kind !== 'rect') return
-    applyRadii(clampRectRadii(baseElement.radii, element))
-  }
-
-  const resetVertexPosition = (): void => {
-    const path = editingPath.value
-    const index = vertexIndex.value
-    const baseElement = path && baseline.value?.elements[path.id]
-    if (!path || index === null || !baseElement || baseElement.kind !== 'path') return
-    const baseEnd = pathCommandEnd(baseElement.commands, index)
-    const current = pathCommandEnd(path.commands, index)
-    if (!baseEnd || !current) return
-    if (baseEnd.x === current.x && baseEnd.y === current.y) return
-    snapshot()
-    const next = clone(path)
-    movePathAnchor(next.commands, index, baseEnd.x - current.x, baseEnd.y - current.y)
-    updateElement(next.id, next)
   }
 
   const svgCode = computed(() =>
@@ -2039,55 +1789,6 @@ interface ElementBox {
       if (rounded === (radii[String(entry.index)] ?? 0)) return
       changed = true
       if (rounded > 0) radii[String(entry.index)] = rounded
-      else delete radii[String(entry.index)]
-    })
-    if (!changed) return
-    snapshot()
-    const next = clone(path)
-    next.cornerRadii = radii
-    updateElement(path.id, next)
-  }
-
-  /**
-   * Radius a picked corner had in the icon as it opened. Primitive baselines
-   * (a rect converted for point editing) started with no stored radii, so their
-   * sharp corners reset to zero.
-   */
-  const baselineCornerRadius = (index: number): number => {
-    const path = editingPath.value
-    const base = path && baseline.value?.elements[path.id]
-    if (!base || base.kind !== 'path') return 0
-    return base.cornerRadii?.[String(index)] ?? 0
-  }
-
-  /** True when every picked corner still has its original radius. */
-  const selectedPointsRadiusAtBaseline = computed<boolean>(() => {
-    const path = editingPath.value
-    const base = path && baseline.value?.elements[path.id]
-    if (!path || !base) return true
-    return selectedPointsCornerRadii.value
-      .filter((entry) => entry.roundable)
-      .every((entry) =>
-        sameNumber(entry.radius, baselineCornerRadius(entry.index)),
-      )
-  })
-
-  /** Restores the picked corners to the radii the icon opened with. */
-  const resetSelectedPointsRadius = (): void => {
-    const path = editingPath.value
-    const base = path && baseline.value?.elements[path.id]
-    if (!path || !base) return
-    const entries = selectedPointsCornerRadii.value.filter(
-      (entry) => entry.roundable,
-    )
-    if (!entries.length) return
-    const radii = { ...(path.cornerRadii ?? {}) }
-    let changed = false
-    entries.forEach((entry) => {
-      const original = baselineCornerRadius(entry.index)
-      if ((radii[String(entry.index)] ?? 0) === original) return
-      changed = true
-      if (original > 0) radii[String(entry.index)] = original
       else delete radii[String(entry.index)]
     })
     if (!changed) return
@@ -2478,10 +2179,6 @@ interface ElementBox {
     addChannel,
     removeChannel,
     toggleChannelVisible,
-    fillChannelAtBaseline,
-    strokeChannelAtBaseline,
-    resetFillChannel,
-    resetStrokeChannel,
     channelFlags,
     selectedPaths,
     selectionFillRule,
@@ -2508,17 +2205,7 @@ interface ElementBox {
     elementBounds,
     selectionBounds,
     selectionPosition,
-    positionAtBaseline,
-    fillColorAtBaseline,
-    strokeColorAtBaseline,
-    fillOpacityAtBaseline,
-    strokeOpacityAtBaseline,
-    strokeAtBaseline,
-    layoutAtBaseline,
-    radiiAtBaseline,
-    vertexPositionAtBaseline,
     setSelectionPosition,
-    resetSelectionPosition,
     applyResize,
     applyResizeSelection,
     boundsOf,
@@ -2580,9 +2267,7 @@ interface ElementBox {
     selectedPointsRadius,
     selectedPointsRadiusMixed,
     selectedPointsRadiusLimit,
-    selectedPointsRadiusAtBaseline,
     setSelectedPointsRadius,
-    resetSelectedPointsRadius,
     selectedPointBounds,
     applyPointsResize,
     selectedPointPosition,
@@ -2594,16 +2279,6 @@ interface ElementBox {
     enterVectorEdit,
     exitVectorEdit,
     setVertexPosition,
-    baseline,
-    captureBaseline,
-    resetFillColor,
-    resetStrokeColor,
-    resetFillOpacity,
-    resetStrokeOpacity,
-    resetStroke,
-    resetLayout,
-    resetRadii,
-    resetVertexPosition,
   }
 })
 

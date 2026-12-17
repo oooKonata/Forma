@@ -123,7 +123,7 @@ const {
   radiusLimit,
   sizeLinked,
 } = storeToRefs(editor)
-const { vectorEditId, vertexPosition } = storeToRefs(editor)
+const { vectorEditId } = storeToRefs(editor)
 
 const editingVector = computed(() => vectorEditId.value !== null)
 
@@ -148,11 +148,6 @@ const cornerMixed = computed(() =>
 )
 const cornerLimit = computed(() =>
   editingVector.value ? editor.selectedPointsRadiusLimit : radiusLimit.value,
-)
-const cornerAtBaseline = computed(() =>
-  editingVector.value
-    ? editor.selectedPointsRadiusAtBaseline
-    : editor.radiiAtBaseline,
 )
 /** Minimal hint explaining the disabled corner field on shapes without corners. */
 const cornerHint = computed(() =>
@@ -415,33 +410,6 @@ const onStrokeOpacityKeydown = (event: KeyboardEvent): void => {
   })
 }
 
-const fillChanged = computed(
-  () =>
-    !editor.fillChannelAtBaseline ||
-    !editor.fillColorAtBaseline ||
-    !editor.fillOpacityAtBaseline,
-)
-const strokeChanged = computed(
-  () =>
-    !editor.strokeChannelAtBaseline ||
-    !editor.strokeColorAtBaseline ||
-    !editor.strokeOpacityAtBaseline ||
-    !editor.strokeAtBaseline,
-)
-
-const resetFill = (): void => {
-  editor.resetFillChannel()
-  editor.resetFillColor()
-  editor.resetFillOpacity()
-}
-
-const resetStroke = (): void => {
-  editor.resetStrokeChannel()
-  editor.resetStrokeColor()
-  editor.resetStrokeOpacity()
-  editor.resetStroke()
-}
-
 /* ---- paint channels ---- */
 const addFillChannel = (): void => {
   editor.addChannel('fill')
@@ -610,18 +578,6 @@ const selectionOpacity = computed((): number | null => {
 const opacityMixed = computed(
   () => hasSelection.value && selectionOpacity.value === null,
 )
-
-/** True when every selected element sits at its baseline opacity. */
-const opacityAtBaseline = computed<boolean>(() => {
-  if (!hasSelection.value) return true
-  const base = editor.baseline
-  if (!base) return true
-  return editor.selectedElements.every((element) => {
-    const original = base.elements[element.id]
-    if (!original) return true
-    return (element.style?.opacity ?? 1) === (original.style?.opacity ?? 1)
-  })
-})
 
 const opacityFieldValue = (): string => {
   if (!hasSelection.value) return ''
@@ -793,22 +749,6 @@ const toggleCorners = () => {
   editor.setCornerFieldsVisible(!cornerFieldsVisible.value)
 }
 
-const appearanceDirty = computed<boolean>(
-  () =>
-    hasSelection.value &&
-    (!opacityAtBaseline.value ||
-      (canEditRadius.value && !cornerAtBaseline.value)),
-)
-
-const resetAppearance = (): void => {
-  if (hasSelection.value && !opacityAtBaseline.value) {
-    editor.setSelectionOpacity(1)
-  }
-  if (canEditRadius.value && !cornerAtBaseline.value) {
-    editor.resetRadii()
-  }
-}
-
 const ALIGN_ACTIONS = [
   { mode: 'left', label: 'Align left', icon: 'AlignStartVertical' },
   { mode: 'center-x', label: 'Align horizontal centers', icon: 'AlignCenterVertical' },
@@ -956,7 +896,6 @@ const recaptureBaseline = (): void => {
 
 const markClean = (): void => {
   recaptureBaseline()
-  editor.captureBaseline()
 }
 
 defineExpose({ markClean })
@@ -1149,7 +1088,6 @@ onMounted(() => {
   editor.strokeOpacity = props.initialStrokeOpacity ?? 1
   editor.strokeWidth = props.initialStrokeWidth ?? settings.strokeWidth
   editor.setTool('select')
-  editor.captureBaseline()
   // The page is clean until the user changes name, place or geometry.
   recaptureBaseline()
 
@@ -1175,15 +1113,6 @@ onBeforeUnmount(() => {
         <div v-if="!editingVector" class="panel-section">
           <div class="field-head">
             <span class="section-title">Position</span>
-            <button
-              v-if="hasSelection && !editor.positionAtBaseline"
-              type="button"
-              class="field-reset"
-              title="Reset to the icon's original value"
-              @click="editor.resetSelectionPosition()"
-            >
-              Reset
-            </button>
           </div>
 
           <div class="align-row" role="group" aria-label="Align selection">
@@ -1325,15 +1254,6 @@ onBeforeUnmount(() => {
         <div v-if="editingVector" class="field">
           <div class="field-head">
             <span class="field-label">Point</span>
-          <button
-            type="button"
-            class="field-reset"
-            title="Reset to the icon's original value"
-            v-if="vertexPosition && !editor.vertexPositionAtBaseline"
-            @click="editor.resetVertexPosition()"
-          >
-            Reset
-          </button>
         </div>
 
           <div class="size-row">
@@ -1437,15 +1357,6 @@ onBeforeUnmount(() => {
         <div class="panel-section">
           <div class="field-head">
             <span class="section-title">Layout</span>
-            <button
-              type="button"
-              class="field-reset"
-              title="Reset to the icon's original value"
-              v-if="hasSelection && !editingVector && !editor.layoutAtBaseline"
-              @click="editor.resetLayout()"
-            >
-              Reset
-            </button>
           </div>
 
           <div class="size-row is-layout">
@@ -1514,15 +1425,6 @@ onBeforeUnmount(() => {
         <div class="panel-section">
           <div class="field-head">
             <span class="section-title">Appearance</span>
-            <button
-              type="button"
-              class="field-reset"
-              title="Reset opacity and corner radius to their original values"
-              v-if="appearanceDirty"
-              @click="resetAppearance"
-            >
-              Reset
-            </button>
           </div>
 
           <div class="appearance-grid with-toggle">
@@ -1689,15 +1591,6 @@ onBeforeUnmount(() => {
                   :stroke-width="2"
                 />
               </button>
-              <button
-                type="button"
-                class="field-reset"
-                title="Reset fill to the icon's original value"
-                v-if="fillChanged"
-                @click="resetFill"
-              >
-                Reset
-              </button>
             </div>
           </div>
 
@@ -1833,15 +1726,6 @@ onBeforeUnmount(() => {
                   :size="14"
                   :stroke-width="2"
                 />
-              </button>
-              <button
-                type="button"
-                class="field-reset"
-                title="Reset stroke to the icon's original value"
-                v-if="strokeChanged"
-                @click="resetStroke"
-              >
-                Reset
               </button>
             </div>
           </div>
@@ -2170,33 +2054,6 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-}
-
-.field-reset {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  font-size: 11px;
-  line-height: 16px;
-  cursor: pointer;
-  opacity: 0;
-  pointer-events: none;
-  transition:
-    color 120ms ease,
-    opacity 120ms ease;
-}
-
-/* Reset only appears while the pointer is over the field's title row. */
-.field-head:hover .field-reset,
-.field-head:focus-within .field-reset {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.field-reset:hover {
-  color: var(--ink);
 }
 
 .field-label {
