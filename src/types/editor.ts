@@ -43,8 +43,6 @@ export interface PathElement {
    * verbatim so unsupported SVG syntax is visible instead of silently lost.
    */
   rawD?: string
-  /** Preserve even-odd holes when a filled icon is converted back to nodes. */
-  fillRule?: 'nonzero' | 'evenodd'
   /**
    * Per-vertex corner radius, keyed by the command index whose endpoint is the
    * vertex (`p{index}end`). Stored as parameters so they stay editable; the

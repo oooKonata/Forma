@@ -60,7 +60,7 @@ const TARGET = 24 - INSET * 2
 type Segment = { type: 'M' | 'L' | 'C' | 'Z'; params: number[] }
 
 type Projected =
-  | { kind: 'path'; segments: Segment[]; fillRule: string | null }
+  | { kind: 'path'; segments: Segment[] }
   | { kind: 'circle'; cx: number; cy: number; r: number }
   | { kind: 'ellipse'; cx: number; cy: number; rx: number; ry: number }
   | {
@@ -76,7 +76,6 @@ type Projected =
 type Inherited = {
   fill: string | null
   stroke: string | null
-  fillRule: string | null
   strokeWidth: number | null
   opacity: number
   strokeOpacity: number
@@ -324,7 +323,6 @@ const projectElement = (
     return {
       kind: 'path',
       segments,
-      fillRule: element.getAttribute('fill-rule') ?? element.getAttribute('clip-rule'),
     }
   }
 
@@ -344,7 +342,6 @@ const projectElement = (
         cubicsToSegments(cubics, [cx + r, cy]),
         matrix,
       ),
-      fillRule: element.getAttribute('fill-rule'),
     }
   }
 
@@ -365,7 +362,6 @@ const projectElement = (
         cubicsToSegments(cubics, [cx + rx, cy]),
         matrix,
       ),
-      fillRule: element.getAttribute('fill-rule'),
     }
   }
 
@@ -393,7 +389,6 @@ const projectElement = (
         roundedRectSegments(x, y, width, height, rx),
         matrix,
       ),
-      fillRule: element.getAttribute('fill-rule'),
     }
   }
 
@@ -419,7 +414,6 @@ const projectElement = (
         ),
         matrix,
       ),
-      fillRule: null,
     }
   }
 
@@ -438,7 +432,6 @@ const projectElement = (
         linePath(points, tag === 'polygon'),
         matrix,
       ),
-      fillRule: element.getAttribute('fill-rule'),
     }
   }
 
@@ -508,7 +501,6 @@ const toElement = (shape: Shape): SVGElement => {
         params: segment.params,
       })),
     ))
-    if (shape.fillRule) element.setAttribute('fill-rule', shape.fillRule)
     return element
   }
 
@@ -604,7 +596,6 @@ const toNodes = (shapes: Shape[]): IconNode =>
         'path',
         {
           d,
-          ...(shape.fillRule ? { 'fill-rule': shape.fillRule } : {}),
           ...style,
         },
       ] as IconNode[number]
@@ -787,7 +778,6 @@ export const importSvg = (
       const paint: Inherited = {
         fill: attribute(child, 'fill', inherited.fill, style),
         stroke: attribute(child, 'stroke', inherited.stroke, style),
-        fillRule: attribute(child, 'fill-rule', inherited.fillRule, style),
         strokeWidth: ownWidth ?? inherited.strokeWidth,
         opacity: parseOpacity(
           attribute(child, 'opacity', null, style),
@@ -840,9 +830,6 @@ export const importSvg = (
         opacity: paint.opacity,
         strokeOpacity: paint.strokeOpacity,
         fillOpacity: paint.fillOpacity,
-        ...(projected.kind === 'path' && paint.fillRule
-          ? { fillRule: paint.fillRule }
-          : {}),
       } as Shape)
     }
   }
@@ -857,7 +844,6 @@ export const importSvg = (
     {
       fill: attribute(root, 'fill', null, rootStyle),
       stroke: attribute(root, 'stroke', null, rootStyle),
-      fillRule: attribute(root, 'fill-rule', null, rootStyle),
       strokeWidth: rootStrokeWidth,
       opacity: parseOpacity(attribute(root, 'opacity', null, rootStyle), 1),
       strokeOpacity: parseOpacity(

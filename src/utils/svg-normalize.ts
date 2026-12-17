@@ -16,7 +16,7 @@ const PAINT_ATTRS = [
   'stroke-linecap',
   'stroke-linejoin',
 ] as const
-const CHILD_ATTRS = new Set<string>([...PAINT_ATTRS, 'fill-rule'])
+const CHILD_ATTRS = new Set<string>(PAINT_ATTRS)
 const GEOMETRY_ATTRS: Record<string, readonly string[]> = {
   path: ['d'],
   line: ['x1', 'y1', 'x2', 'y2'],

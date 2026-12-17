@@ -8,7 +8,6 @@ export type IconExportInput = {
 
 const JSX_ATTR_NAMES: Record<string, string> = {
   class: 'className',
-  'fill-rule': 'fillRule',
   'clip-rule': 'clipRule',
   'stroke-width': 'strokeWidth',
   'stroke-linecap': 'strokeLinecap',

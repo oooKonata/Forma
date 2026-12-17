@@ -74,7 +74,6 @@ export function elementToMarkup(
       )
       return markup('path', {
         d,
-        ...(element.fillRule === 'evenodd' ? { 'fill-rule': 'evenodd' } : {}),
         ...style,
       })
     }

@@ -35,7 +35,6 @@ const rectRadius = computed(() => {
   <path
     v-if="element.kind === 'path'"
     :d="d"
-    :fill-rule="element.fillRule"
   />
   <circle
     v-else-if="element.kind === 'circle'"

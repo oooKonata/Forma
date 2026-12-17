@@ -58,7 +58,6 @@ export function flattenElement(element: EditorElement): PathElement | null {
         : parsePath(element.rawD ?? '')
       if (!source.length) return null
       const path = pathFrom(element, source)
-      if (element.fillRule) path.fillRule = element.fillRule
       if (source.some((command) => command.type === 'A')) {
         // Arcs expand into one or more cubics, which renumbers the command
         // list and invalidates index-keyed radii. Baking the radii into the

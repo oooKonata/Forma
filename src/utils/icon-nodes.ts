@@ -108,7 +108,6 @@ export function nodesToElements(nodes: IconNode): EditorElement[] {
       // Arcs become cubics so every bend exposes Bézier handles.
       const d = attrText(attrs, 'd')
       const commands = linesToCubics(arcToCubics(parsePath(d)))
-      const rule = attrText(attrs, 'fill-rule')
       const drawable = commands.some(
         (command) =>
           command.type === 'L' || command.type === 'C' || command.type === 'A',
@@ -118,14 +117,12 @@ export function nodesToElements(nodes: IconNode): EditorElement[] {
         // dropping it; it is stored verbatim and round-trips on save.
         if (d.trim()) {
           const fallback: PathElement = { id, kind: 'path', commands: [], rawD: d }
-          if (rule === 'evenodd' || rule === 'nonzero') fallback.fillRule = rule
           if (style) fallback.style = style
           elements.push(fallback)
         }
         continue
       }
       const element: PathElement = { id, kind: 'path', commands, ...styleExtra }
-      if (rule === 'evenodd' || rule === 'nonzero') element.fillRule = rule
       elements.push(element)
       continue
     }
@@ -218,13 +215,11 @@ export function elementsToNodes(elements: EditorElement[]): IconNode {
         case 'path': {
           if (element.rawD && !element.commands.length) {
             const attrs: Record<string, string> = { d: element.rawD }
-            if (element.fillRule === 'evenodd') attrs['fill-rule'] = 'evenodd'
             return ['path', { ...attrs, ...style }] as IconNode[number]
           }
           const attrs: Record<string, string> = {
             d: commandsToD(applyCornerRadii(element.commands, element.cornerRadii)),
           }
-          if (element.fillRule === 'evenodd') attrs['fill-rule'] = 'evenodd'
           return ['path', { ...attrs, ...style }] as IconNode[number]
         }
         case 'circle':

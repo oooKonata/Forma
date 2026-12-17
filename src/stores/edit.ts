@@ -301,29 +301,6 @@ export const useEditStore = defineStore('edit', () => {
     ),
   )
 
-  const selectionFillRule = computed<'nonzero' | 'evenodd' | 'mixed'>(() => {
-    const paths = selectedPaths.value
-    if (!paths.length) return 'nonzero'
-    const first = paths[0]?.fillRule ?? 'nonzero'
-    return paths.every((path) => (path.fillRule ?? 'nonzero') === first)
-      ? first
-      : 'mixed'
-  })
-
-  const setSelectionFillRule = (rule: 'nonzero' | 'evenodd'): void => {
-    const paths = selectedPaths.value.filter(
-      (path) => (path.fillRule ?? 'nonzero') !== rule,
-    )
-    if (!paths.length) return
-    snapshot()
-    for (const path of paths) {
-      const next = clone(path)
-      if (rule === 'evenodd') next.fillRule = 'evenodd'
-      else delete next.fillRule
-      updateElement(next.id, next, false)
-    }
-  }
-
   /** Closes an open path or opens a closed one; returns false when nothing changed. */
   const togglePathClosed = (element: PathElement): boolean => {
     if (element.rawD && !element.commands.length) return false
@@ -2181,8 +2158,6 @@ interface ElementBox {
     toggleChannelVisible,
     channelFlags,
     selectedPaths,
-    selectionFillRule,
-    setSelectionFillRule,
     toggleSelectedPathClosed,
     simplifySelectedPaths,
     centerContent,

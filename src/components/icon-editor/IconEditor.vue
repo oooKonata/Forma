@@ -1667,31 +1667,6 @@ onBeforeUnmount(() => {
             @close="closeFillPicker"
           />
 
-          <div v-if="hasPathSelection" class="detail-row">
-            <span class="detail-label">Fill rule</span>
-            <div class="segmented" role="group" aria-label="Fill rule">
-              <button
-                type="button"
-                class="segment"
-                :class="{ 'is-active': editor.selectionFillRule === 'nonzero' }"
-                :aria-pressed="editor.selectionFillRule === 'nonzero'"
-                title="Non-zero fill rule"
-                @click="editor.setSelectionFillRule('nonzero')"
-              >
-                Nonzero
-              </button>
-              <button
-                type="button"
-                class="segment"
-                :class="{ 'is-active': editor.selectionFillRule === 'evenodd' }"
-                :aria-pressed="editor.selectionFillRule === 'evenodd'"
-                title="Even-odd fill rule"
-                @click="editor.setSelectionFillRule('evenodd')"
-              >
-                Evenodd
-              </button>
-            </div>
-          </div>
         </div>
 
         <div class="panel-section">
@@ -2847,71 +2822,6 @@ onBeforeUnmount(() => {
 
 .is-hidden-channel {
   opacity: 0.55;
-}
-
-/* Fill rule and stroke detail rows share one compact label + control layout. */
-.detail-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.detail-label {
-  flex: 0 0 48px;
-  color: var(--muted);
-  font-family: var(--font-ui);
-  font-size: var(--text-small);
-  line-height: 16px;
-}
-
-.segmented {
-  display: inline-flex;
-  flex: 1;
-  gap: 2px;
-  min-width: 0;
-  height: 36px;
-  padding: 2px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--paper-card);
-}
-
-.segment {
-  flex: 1 1 0;
-  min-width: 0;
-  height: 30px;
-  padding: 0 6px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  font-family: var(--font-ui);
-  font-size: 12px;
-  line-height: 30px;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background-color 120ms ease,
-    color 120ms ease;
-}
-
-.segment:hover:not(:disabled) {
-  color: var(--ink);
-}
-
-.segment.is-active {
-  background: var(--hover-fill);
-  color: var(--ink);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
-}
-
-.segment:disabled {
-  cursor: not-allowed;
-  opacity: 0.4;
-}
-
-.segment.is-mixed:not(.is-active) {
-  color: var(--muted);
 }
 
 .field-hint {
