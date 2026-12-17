@@ -126,14 +126,6 @@ export const useEditStore = defineStore('edit', () => {
     )
   })
 
-  /**
-   * Whole-object opacity (0–1) of every selected element, defaulting to 1 when
-   * an element carries no explicit opacity. Empty when nothing is selected.
-   */
-  const selectedOpacityValues = computed<number[]>(() =>
-    selectedElements.value.map((element) => element.style?.opacity ?? 1),
-  )
-
   const canUndo = computed(() => past.value.length > 0)
   const canRedo = computed(() => future.value.length > 0)
 
@@ -398,37 +390,6 @@ export const useEditStore = defineStore('edit', () => {
     if (next.locked === element.locked) return
     snapshot()
     updateElement(id, next)
-  }
-
-  /**
-   * Sets the whole-object opacity (element.style.opacity, 0–1) of every
-   * selected element in one history step. `1` removes the override so the
-   * element reads as fully opaque without a redundant attribute.
-   */
-  const setSelectionOpacity = (opacity: number): void => {
-    const clamped = Math.min(1, Math.max(0, opacity))
-    const rounded = roundThousand(clamped)
-    const targets = elements.value.filter((entry) =>
-      selectedIds.value.includes(entry.id),
-    )
-    if (!targets.length) return
-    const pending: { element: EditorElement; next: EditorElement }[] = []
-    for (const element of targets) {
-      const next = clone(element)
-      const style = { ...(next.style ?? {}) }
-      if (rounded >= 1 - 0.0005) delete style.opacity
-      else style.opacity = rounded
-      const nextStyle = Object.keys(style).length ? style : undefined
-      const same = (nextStyle?.opacity ?? 1) === (element.style?.opacity ?? 1)
-      if (same) continue
-      next.style = nextStyle
-      pending.push({ element, next })
-    }
-    if (!pending.length) return
-    snapshot()
-    for (const { element, next } of pending) {
-      updateElement(element.id, next, false)
-    }
   }
 
   /**
@@ -2115,7 +2076,6 @@ interface ElementBox {
     selectedAnchorId,
     selectedAnchorIds,
     selectedElements,
-    selectedOpacityValues,
     tool,
     strokeWidth,
     fillColor,
@@ -2186,7 +2146,6 @@ interface ElementBox {
     updateElement,
     setElementHidden,
     setElementLocked,
-    setSelectionOpacity,
     duplicateSelected,
     removeSelected,
     clearAll,

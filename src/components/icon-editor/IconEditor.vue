@@ -487,49 +487,6 @@ const onStrokeKeydown = (event: KeyboardEvent): void => {
   })
 }
 
-const OPACITY_MIN = 0
-const OPACITY_MAX = 100
-const OPACITY_STEP = 1
-
-/** Opacity is edited as a 0–100 percentage but stored on the element as 0–1. */
-const selectionOpacity = computed((): number | null => {
-  if (!hasSelection.value) return null
-  const values = editor.selectedOpacityValues
-  if (!values.length) return null
-  const first = values[0]
-  return values.every((v) => v === first) ? first : null
-})
-
-const opacityMixed = computed(
-  () => hasSelection.value && selectionOpacity.value === null,
-)
-
-const opacityFieldValue = (): string => {
-  if (!hasSelection.value) return ''
-  const value = selectionOpacity.value
-  return value === null ? '' : String(Math.round(value * 100))
-}
-
-const setOpacityFromField = (event: Event): void => {
-  if (!hasSelection.value) return
-  commitNumber(event, (value) => {
-    editor.setSelectionOpacity(clampValue(value, OPACITY_MIN, OPACITY_MAX) / 100)
-  })
-}
-
-const onOpacityKeydown = (event: KeyboardEvent): void => {
-  if (!hasSelection.value) return
-  onNumberFieldKeydown(event, {
-    step: OPACITY_STEP,
-    min: OPACITY_MIN,
-    max: OPACITY_MAX,
-    revert: opacityFieldValue,
-    apply: (value) => {
-      editor.setSelectionOpacity(clampValue(value, OPACITY_MIN, OPACITY_MAX) / 100)
-    },
-  })
-}
-
 /** Linked mode edits every corner at once; the four fields edit them apart. */
 const radiusValue = (): string => {
   const value = editingVector.value
@@ -1155,41 +1112,6 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="appearance-grid with-toggle">
-            <label class="input-box" :class="{ 'is-disabled': !hasSelection }">
-              <div class="field-leading">
-                <svg
-                  class="control-mark opacity-mark"
-                  viewBox="0 0 16 16"
-                  aria-hidden="true"
-                >
-                  <rect x="2.5" y="2.5" width="11" height="11" rx="2.5" />
-                  <circle class="opacity-dot" cx="5.6" cy="7.6" r="0.85" />
-                  <circle class="opacity-dot" cx="8.2" cy="7.6" r="0.85" />
-                  <circle class="opacity-dot" cx="5.6" cy="10.2" r="0.85" />
-                  <circle class="opacity-dot" cx="8.2" cy="10.2" r="0.85" />
-                </svg>
-              </div>
-              <input
-                class="field-number"
-                type="text"
-                inputmode="decimal" autocomplete="off"
-                :min="OPACITY_MIN"
-                :max="OPACITY_MAX"
-                :step="OPACITY_STEP"
-                :disabled="!hasSelection"
-                :value="opacityFieldValue()"
-                placeholder="100"
-                :class="{ 'is-mixed': opacityMixed }"
-                title="Opacity"
-                aria-label="Opacity"
-                @focus="beginNumberEdit"
-                @input="setOpacityFromField"
-                @blur="endNumberEdit($event, opacityFieldValue)"
-                @keydown="onOpacityKeydown"
-              />
-              <span class="field-trailing">%</span>
-            </label>
-
             <label
               class="input-box"
               :class="{ 'is-disabled': !canEditRadius }"
@@ -1836,12 +1758,6 @@ onBeforeUnmount(() => {
 /* The corner badge matches its toggle glyph exactly (16px, 2px stroke). */
 .corner-mark {
   stroke-width: 2;
-}
-
-/* The opacity mark is a quiet dotted tile, like the reference inspector. */
-.opacity-mark .opacity-dot {
-  fill: var(--muted);
-  stroke: none;
 }
 
 .color-field {
