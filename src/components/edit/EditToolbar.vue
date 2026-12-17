@@ -491,7 +491,7 @@ const canDistribute = computed(() => selectedIds.value.length >= 3)
 .divider {
   width: 1px;
   height: 12px;
-  margin: 0 4px;
+  margin: 0;
   background: var(--line);
 }
 
