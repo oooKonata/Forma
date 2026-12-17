@@ -603,6 +603,7 @@ const canDistribute = computed(() => selectedIds.value.length >= 3)
 }
 
 .shape-shortcut {
+  margin-right: 8px;
   color: var(--muted);
   font-size: 12px;
 }
