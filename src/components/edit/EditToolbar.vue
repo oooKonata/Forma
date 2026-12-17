@@ -298,6 +298,7 @@ const canDistribute = computed(() => selectedIds.value.length >= 3)
             >
               <UiIcon :name="action.icon" :size="16" :stroke-width="2" />
             </button>
+            <span class="divider" aria-hidden="true" />
             <button
               type="button"
               class="tool-button"
