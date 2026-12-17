@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import EditElement from './EditElement.vue'
+import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import { useEditStore } from '@/stores/edit'
 import type {
   CircleElement,
@@ -1709,12 +1710,29 @@ const TOOL_KEYS: Record<string, 'select' | 'pen' | 'line' | 'rect' | 'circle'> =
   c: 'circle',
 }
 
+const clearConfirmOpen = ref(false)
+
+const confirmClear = (): void => {
+  clearConfirmOpen.value = false
+  store.clearAll()
+}
+
 const onKeyDown = (event: KeyboardEvent): void => {
   // Typing stays in the field and a toolbar button keeps its own keys: both
   // mean the canvas is not the focused context.
   if (!ownsKeyboard(event.target)) return
   const meta = event.metaKey || event.ctrlKey
 
+  if (
+    meta &&
+    event.shiftKey &&
+    (event.key === 'Backspace' || event.key === 'Delete')
+  ) {
+    event.preventDefault()
+    store.penCancel()
+    clearConfirmOpen.value = true
+    return
+  }
   if (meta && event.key.toLowerCase() === 'z') {
     event.preventDefault()
     if (event.shiftKey) store.redo()
@@ -2179,6 +2197,15 @@ const elementClass = (id: string): string => {
       </div>
 
     </div>
+
+    <ConfirmDialog
+      :open="clearConfirmOpen"
+      title="Clear the canvas?"
+      body="This removes every object in the icon. You can still undo it with ⌘Z."
+      confirm-label="Clear"
+      @confirm="confirmClear"
+      @cancel="clearConfirmOpen = false"
+    />
   </div>
 </template>
 

@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { storeToRefs } from 'pinia'
-import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import UiIcon from '@/components/UiIcon.vue'
 import { useEditStore } from '@/stores/edit'
 import type { EditorTool } from '@/types/editor'
@@ -9,10 +8,7 @@ import type { EditorTool } from '@/types/editor'
 const store = useEditStore()
 const {
   tool,
-  canUndo,
-  canRedo,
   selected,
-  elements,
   showGrid,
   showGuides,
   snap,
@@ -67,13 +63,6 @@ const setTool = (next: EditorTool): void => {
   store.penCancel()
   store.setTool(next)
 }
-
-const clearConfirmOpen = ref(false)
-
-const confirmClear = (): void => {
-  store.clearAll()
-  clearConfirmOpen.value = false
-}
 </script>
 
 <template>
@@ -98,55 +87,6 @@ const confirmClear = (): void => {
           </button>
         </div>
 
-        <span class="divider" aria-hidden="true" />
-
-        <div class="tool-cluster" aria-label="Edit">
-          <button
-            type="button"
-            class="tool-button"
-            title="Undo (⌘Z)"
-            :disabled="!canUndo"
-            @click="store.undo()"
-          >
-            <UiIcon name="Undo2" :size="16" :stroke-width="2" />
-          </button>
-          <button
-            type="button"
-            class="tool-button"
-            title="Redo (⇧⌘Z)"
-            :disabled="!canRedo"
-            @click="store.redo()"
-          >
-            <UiIcon name="Redo2" :size="16" :stroke-width="2" />
-          </button>
-          <button
-            type="button"
-            class="tool-button"
-            title="Duplicate (⌘D)"
-            :disabled="!selected"
-            @click="store.duplicateSelected()"
-          >
-            <UiIcon name="CopyPlus" :size="16" :stroke-width="2" />
-          </button>
-          <button
-            type="button"
-            class="tool-button"
-            title="Delete"
-            :disabled="!selected"
-            @click="store.removeSelected()"
-          >
-            <UiIcon name="Trash2" :size="16" :stroke-width="2" />
-          </button>
-          <button
-            type="button"
-            class="tool-button"
-            title="Clear canvas"
-            :disabled="!elements.length"
-            @click="clearConfirmOpen = true"
-          >
-            <UiIcon name="Eraser" :size="16" :stroke-width="2" />
-          </button>
-        </div>
       </template>
 
       <template v-else>
@@ -219,14 +159,6 @@ const confirmClear = (): void => {
       </div>
     </div>
 
-    <ConfirmDialog
-      :open="clearConfirmOpen"
-      title="Clear the canvas?"
-      body="Every element on the artboard will be removed. You can still undo this change."
-      confirm-label="Clear"
-      @confirm="confirmClear"
-      @cancel="clearConfirmOpen = false"
-    />
   </div>
 </template>
 
